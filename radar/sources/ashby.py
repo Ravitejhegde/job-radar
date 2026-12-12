@@ -15,11 +15,13 @@ NAME = "ashby"
 BASE = "https://api.ashbyhq.com/posting-api/job-board/{slug}"
 
 
-async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[Job]:
+async def fetch(
+    client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
+) -> list[Job]:
     data = await get_json(
         client, BASE.format(slug=slug), params={"includeCompensation": "true"}, retries=retries
     )
-    return parse(slug, data)
+    return parse(slug, data, company)
 
 
 def _locations(item: dict[str, Any]) -> str:
@@ -31,7 +33,7 @@ def _locations(item: dict[str, Any]) -> str:
     return ", ".join(x for x in locs if x)
 
 
-def parse(slug: str, data: dict[str, Any]) -> list[Job]:
+def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[Job]:
     jobs: list[Job] = []
     for item in data.get("jobs", []):
         if item.get("isListed") is False:
@@ -43,7 +45,7 @@ def parse(slug: str, data: dict[str, Any]) -> list[Job]:
             Job(
                 source=NAME,
                 source_job_id=item.get("id") or job_url.rstrip("/").rsplit("/", 1)[-1],
-                company=slug,
+                company=company or slug,
                 title=(item.get("title") or "").strip(),
                 location_raw=item.get("location") or "",
                 cities=find_cities(loc_text),

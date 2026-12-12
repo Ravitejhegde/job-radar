@@ -80,7 +80,8 @@ def to_yaml(found: dict[str, list[tuple[str, str, int]]]) -> str:
     per_ats: dict[str, list[str]] = {a: [] for a in ATS_ADAPTERS}
     for name, hits in found.items():
         for ats, slug, n in hits:
-            per_ats[ats].append(f"    - {slug}  # {name}, {n} open jobs")
+            safe = name.replace('"', "'")
+            per_ats[ats].append(f'    - {{slug: {slug}, name: "{safe}"}}  # {n} open jobs')
     lines = ["companies:"]
     for ats, entries in per_ats.items():
         lines.append(f"  {ats}:" + ("" if entries else " []"))

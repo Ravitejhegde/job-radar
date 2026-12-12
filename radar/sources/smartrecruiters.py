@@ -22,7 +22,9 @@ PAGE = 100
 MAX_PAGES = 10
 
 
-async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[Job]:
+async def fetch(
+    client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
+) -> list[Job]:
     jobs: list[Job] = []
     for page in range(MAX_PAGES):
         data = await get_json(
@@ -31,25 +33,25 @@ async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[
             params={"limit": PAGE, "offset": page * PAGE, "country": "in"},
             retries=retries,
         )
-        batch = parse(slug, data)
+        batch = parse(slug, data, company)
         jobs.extend(batch)
         if len(data.get("content") or []) < PAGE:
             break
     return jobs
 
 
-def parse(slug: str, data: dict[str, Any]) -> list[Job]:
+def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[Job]:
     jobs: list[Job] = []
     for item in data.get("content") or []:
         loc = item.get("location") or {}
         loc_text = ", ".join(str(loc.get(k)) for k in ("city", "region", "country") if loc.get(k))
-        company = (item.get("company") or {}).get("name") or slug
+        name = company or (item.get("company") or {}).get("name") or slug
         pid = str(item["id"])
         jobs.append(
             Job(
                 source=NAME,
                 source_job_id=pid,
-                company=company,
+                company=name,
                 title=(item.get("name") or "").strip(),
                 location_raw=loc_text,
                 cities=find_cities(loc_text),

@@ -7,7 +7,7 @@ import time
 
 import httpx
 
-from radar.config import Config
+from radar.config import Board, Config
 from radar.sources import ATS_ADAPTERS, adzuna
 from radar.sources.base import SourceError, SourceResult
 
@@ -21,14 +21,14 @@ def make_client(cfg: Config) -> httpx.AsyncClient:
 
 
 async def _fetch_one(
-    client: httpx.AsyncClient, sem: asyncio.Semaphore, source: str, slug: str, retries: int
+    client: httpx.AsyncClient, sem: asyncio.Semaphore, source: str, board: Board, retries: int
 ) -> SourceResult:
     adapter = ATS_ADAPTERS[source]
-    res = SourceResult(source, slug, calls=1)
+    res = SourceResult(source, board.slug, calls=1)
     start = time.monotonic()
     async with sem:
         try:
-            res.jobs = await adapter.fetch(client, slug, retries=retries)
+            res.jobs = await adapter.fetch(client, board.slug, retries=retries, company=board.name)
         except SourceError as exc:
             res.error = str(exc)
         except Exception as exc:  # noqa: BLE001 - a parser bug must not kill the run
@@ -43,9 +43,9 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
     sem = asyncio.Semaphore(cfg.limits.concurrency)
     try:
         tasks = [
-            _fetch_one(client, sem, source, slug, cfg.limits.retries)
+            _fetch_one(client, sem, source, board, cfg.limits.retries)
             for source in ATS_ADAPTERS
-            for slug in getattr(cfg.companies, source)
+            for board in getattr(cfg.companies, source)
         ]
         results = list(await asyncio.gather(*tasks))
         if cfg.adzuna.enabled:

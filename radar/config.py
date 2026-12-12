@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Strict(BaseModel):
@@ -61,25 +61,137 @@ class ProfileConfig(_Strict):
 class LocationConfig(_Strict):
     preferred_cities: list[str] = Field(default_factory=lambda: ["bengaluru"])
     other_ok_cities: list[str] = Field(
-        default_factory=lambda: ["mysuru", "mangaluru", "hubballi", "dharwad", "belagavi"]
+        default_factory=lambda: [
+            "mysuru",
+            "mangaluru",
+            "hubballi",
+            "dharwad",
+            "belagavi",
+            "hyderabad",
+        ]
     )
     remote_india_ok: bool = True
 
 
-class AtsCompanies(_Strict):
-    """Board slugs per ATS. Fill with tools/discover_ats.py."""
+class Board(_Strict):
+    """One company's job board on an ATS. YAML accepts `slug` or `{slug: x, name: "X"}`."""
 
-    greenhouse: list[str] = Field(default_factory=list)
-    lever: list[str] = Field(default_factory=list)
-    ashby: list[str] = Field(default_factory=list)
-    smartrecruiters: list[str] = Field(default_factory=list)
-    workable: list[str] = Field(default_factory=list)
+    slug: str
+    name: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_str(cls, value):  # noqa: ANN001
+        return {"slug": value} if isinstance(value, str) else value
+
+    @property
+    def display(self) -> str:
+        return self.name or self.slug
+
+
+class AtsCompanies(_Strict):
+    """Boards per ATS. Fill with tools/discover_ats.py."""
+
+    greenhouse: list[Board] = Field(default_factory=list)
+    lever: list[Board] = Field(default_factory=list)
+    ashby: list[Board] = Field(default_factory=list)
+    smartrecruiters: list[Board] = Field(default_factory=list)
+    workable: list[Board] = Field(default_factory=list)
+
+    def count(self) -> int:
+        return sum(len(getattr(self, f)) for f in type(self).model_fields)
+
+
+class CompanyTiers(_Strict):
+    """Companies known for strong fresher pay get a ranking boost. Names are matched after
+    normalisation (case, Pvt Ltd etc. ignored). Edit freely; these are starting guesses."""
+
+    tier1: list[str] = Field(
+        default_factory=lambda: [
+            "Google",
+            "Microsoft",
+            "Amazon",
+            "Atlassian",
+            "Uber",
+            "Stripe",
+            "Databricks",
+            "Salesforce",
+            "Adobe",
+            "Intuit",
+            "LinkedIn",
+            "Nvidia",
+            "Goldman Sachs",
+            "Rubrik",
+            "Cohesity",
+            "Nutanix",
+            "Flipkart",
+            "PhonePe",
+            "CRED",
+            "Razorpay",
+            "Zerodha",
+            "Postman",
+            "BrowserStack",
+            "Sprinklr",
+            "Coinbase",
+            "Visa",
+            "Oracle",
+            "Cisco",
+            "Walmart Global Tech",
+            "Swiggy",
+            "Meesho",
+            "Groww",
+            "Dream11",
+            "Zepto",
+            "Juspay",
+        ]
+    )
+    tier2: list[str] = Field(
+        default_factory=lambda: [
+            "Freshworks",
+            "Zoho",
+            "Chargebee",
+            "InMobi",
+            "MindTickle",
+            "Darwinbox",
+            "Innovaccer",
+            "Druva",
+            "Whatfix",
+            "Urban Company",
+            "Myntra",
+            "Nykaa",
+            "Lenskart",
+            "ShareChat",
+            "Ola",
+            "Rapido",
+            "Delhivery",
+            "Paytm",
+            "Bosch",
+            "Twilio",
+            "MongoDB",
+            "Okta",
+            "GitLab",
+            "Cloudflare",
+            "Elastic",
+            "Confluent",
+            "Canva",
+            "Grammarly",
+            "Acko",
+            "Smallcase",
+            "Jupiter",
+            "Atlan",
+            "Setu",
+            "Hasura",
+            "Licious",
+            "Udaan",
+        ]
+    )
+    good_salary_inr: int = 800_000  # a stated salary at or above this counts as tier 1
 
 
 class AdzunaConfig(_Strict):
     enabled: bool = True
     country: str = "in"
-    where: list[str] = Field(default_factory=lambda: ["Bangalore"])
+    where: list[str] = Field(default_factory=lambda: ["Bangalore", "Hyderabad"])
     queries: list[str] = Field(
         default_factory=lambda: [
             "python fresher",
@@ -106,6 +218,8 @@ class Config(_Strict):
     profile: ProfileConfig = Field(default_factory=ProfileConfig)
     locations: LocationConfig = Field(default_factory=LocationConfig)
     companies: AtsCompanies = Field(default_factory=AtsCompanies)
+    company_tiers: CompanyTiers = Field(default_factory=CompanyTiers)
+    company_aliases: dict[str, str] = Field(default_factory=dict)  # "razorpaysoftware": "Razorpay"
     adzuna: AdzunaConfig = Field(default_factory=AdzunaConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
 

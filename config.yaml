@@ -11,7 +11,7 @@ profile:
 
 locations:
   preferred_cities: [bengaluru]
-  other_ok_cities: [mysuru, mangaluru, hubballi, dharwad, belagavi]
+  other_ok_cities: [mysuru, mangaluru, hubballi, dharwad, belagavi, hyderabad]
   remote_india_ok: true
 
 # Board slugs per ATS. Generate with: python -m tools.discover_ats
@@ -24,7 +24,7 @@ companies:
 
 adzuna:
   enabled: true                # needs ADZUNA_APP_ID and ADZUNA_APP_KEY in the environment
-  where: [Bangalore]
+  where: [Bangalore, Hyderabad]
   queries:
     - python fresher
     - software engineer fresher

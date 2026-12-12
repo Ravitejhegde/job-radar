@@ -72,8 +72,7 @@ async def enrich_smartrecruiters(jobs: list[Job], cfg: Config) -> list[Job]:
 
 def ensure_boards(cfg: Config, out: Path, companies_file: Path) -> Config:
     """If config.yaml lists no ATS boards, discover them once and cache in out/discovered.yaml."""
-    c = cfg.companies
-    if any(getattr(c, f) for f in type(c).model_fields):
+    if cfg.companies.count():
         return cfg
     cache = out / "discovered.yaml"
     if not cache.exists():

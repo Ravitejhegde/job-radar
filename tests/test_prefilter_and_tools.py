@@ -49,7 +49,7 @@ def test_slug_candidates():
 
 def test_to_yaml():
     out = to_yaml({"Acme": [("lever", "acme", 12)], "Nobody": []})
-    assert "  lever:\n    - acme  # Acme, 12 open jobs" in out
+    assert '  lever:\n    - {slug: acme, name: "Acme"}  # 12 open jobs' in out
     assert "#   Nobody" in out
 
 
@@ -60,7 +60,8 @@ def test_to_yaml_round_trips_into_config():
 
     out = to_yaml({"Acme": [("lever", "acme", 12), ("ashby", "acme-hq", 3)], "Nobody": []})
     boards = AtsCompanies.model_validate(yaml.safe_load(out)["companies"])
-    assert boards.lever == ["acme"] and boards.ashby == ["acme-hq"]
+    assert boards.lever[0].slug == "acme" and boards.lever[0].name == "Acme"
+    assert boards.ashby[0].slug == "acme-hq"
     assert boards.greenhouse == []
 
 
@@ -69,6 +70,6 @@ def test_ensure_boards_uses_cache(tmp_path):
 
     (tmp_path / "discovered.yaml").write_text("companies:\n  workable:\n    - acmelabs  # Acme\n")
     cfg = ensure_boards(Config(), tmp_path, tmp_path / "unused.txt")
-    assert cfg.companies.workable == ["acmelabs"]
+    assert cfg.companies.workable[0].slug == "acmelabs"
     configured = Config.model_validate({"companies": {"lever": ["x"]}})
     assert ensure_boards(configured, tmp_path, tmp_path / "unused.txt") is configured

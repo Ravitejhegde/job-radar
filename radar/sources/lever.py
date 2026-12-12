@@ -15,9 +15,11 @@ NAME = "lever"
 BASE = "https://api.lever.co/v0/postings/{slug}"
 
 
-async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[Job]:
+async def fetch(
+    client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
+) -> list[Job]:
     data = await get_json(client, BASE.format(slug=slug), params={"mode": "json"}, retries=retries)
-    return parse(slug, data)
+    return parse(slug, data, company)
 
 
 def _description(item: dict[str, Any]) -> str:
@@ -30,7 +32,7 @@ def _description(item: dict[str, Any]) -> str:
     return clean_ws("\n\n".join(p for p in parts if p))
 
 
-def parse(slug: str, data: list[dict[str, Any]]) -> list[Job]:
+def parse(slug: str, data: list[dict[str, Any]], company: str | None = None) -> list[Job]:
     jobs: list[Job] = []
     for item in data or []:
         cats = item.get("categories") or {}
@@ -42,7 +44,7 @@ def parse(slug: str, data: list[dict[str, Any]]) -> list[Job]:
             Job(
                 source=NAME,
                 source_job_id=str(item["id"]),
-                company=slug,
+                company=company or slug,
                 title=(item.get("text") or "").strip(),
                 location_raw=location,
                 cities=find_cities(loc_text),

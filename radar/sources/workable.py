@@ -15,11 +15,13 @@ NAME = "workable"
 BASE = "https://apply.workable.com/api/v1/widget/accounts/{slug}"
 
 
-async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[Job]:
+async def fetch(
+    client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
+) -> list[Job]:
     data = await get_json(
         client, BASE.format(slug=slug), params={"details": "true"}, retries=retries
     )
-    return parse(slug, data)
+    return parse(slug, data, company)
 
 
 def _loc_text(item: dict[str, Any]) -> tuple[str, bool]:
@@ -41,9 +43,9 @@ def _loc_text(item: dict[str, Any]) -> tuple[str, bool]:
     return ", ".join(t for t in texts if t), remote
 
 
-def parse(slug: str, data: dict[str, Any]) -> list[Job]:
+def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[Job]:
     jobs: list[Job] = []
-    company = data.get("name") or slug
+    company = company or data.get("name") or slug
     for item in data.get("jobs") or []:
         loc_text, remote = _loc_text(item)
         desc = item.get("full_description") or item.get("description")

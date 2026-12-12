@@ -37,8 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     _load_dotenv()
     cfg = load_config(args.config)
-    c = cfg.companies
-    n_boards = sum(len(getattr(c, f)) for f in type(c).model_fields)
+    n_boards = cfg.companies.count()
     print(f"Config OK: {n_boards} ATS boards, Adzuna {'on' if cfg.adzuna.enabled else 'off'}")
     if args.dry_run:
         return 0

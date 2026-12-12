@@ -15,14 +15,16 @@ NAME = "greenhouse"
 BASE = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
 
 
-async def fetch(client: httpx.AsyncClient, slug: str, retries: int = 2) -> list[Job]:
+async def fetch(
+    client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
+) -> list[Job]:
     data = await get_json(
         client, BASE.format(slug=slug), params={"content": "true"}, retries=retries
     )
-    return parse(slug, data)
+    return parse(slug, data, company)
 
 
-def parse(slug: str, data: dict[str, Any]) -> list[Job]:
+def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[Job]:
     jobs: list[Job] = []
     for item in data.get("jobs", []):
         location = (item.get("location") or {}).get("name", "") or ""
@@ -32,7 +34,7 @@ def parse(slug: str, data: dict[str, Any]) -> list[Job]:
             Job(
                 source=NAME,
                 source_job_id=str(item["id"]),
-                company=item.get("company_name") or slug,
+                company=company or item.get("company_name") or slug,
                 title=item.get("title", "").strip(),
                 location_raw=location,
                 cities=find_cities(loc_text),
