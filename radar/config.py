@@ -207,6 +207,19 @@ class AdzunaConfig(_Strict):
     max_calls_per_run: int = 25
 
 
+class AlertsConfig(_Strict):
+    """LinkedIn / Naukri alert emails read from your Gmail (needs the Gmail app password)."""
+
+    enabled: bool = True
+    days: int = 2
+    max_messages_per_site: int = 60
+
+
+class EmailConfig(_Strict):
+    enabled: bool = True
+    max_jobs_in_body: int = 25
+
+
 class LimitsConfig(_Strict):
     concurrency: int = 5
     timeout_seconds: float = 20.0
@@ -221,6 +234,8 @@ class Config(_Strict):
     company_tiers: CompanyTiers = Field(default_factory=CompanyTiers)
     company_aliases: dict[str, str] = Field(default_factory=dict)  # "razorpaysoftware": "Razorpay"
     adzuna: AdzunaConfig = Field(default_factory=AdzunaConfig)
+    alerts: AlertsConfig = Field(default_factory=AlertsConfig)
+    email: EmailConfig = Field(default_factory=EmailConfig)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
 
 

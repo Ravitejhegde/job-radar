@@ -29,7 +29,7 @@ _PLAIN_RE = re.compile(
     re.I,
 )
 _FRESHER_RE = re.compile(
-    r"\b(freshers?(?: are)? (?:welcome|can apply|eligible)|fresh graduates?|"
+    r"\b(freshers?(?: are)? (?:welcome|can apply|eligible)|fresh graduates?|freshers?|"
     r"no (?:prior )?experience (?:required|needed)|0\s*(?:-|–|to)\s*[12]\s*(?:years?|yrs?)|"
     r"entry[- ]level|new grad(?:uate)?s?)\b",
     re.I,
@@ -240,14 +240,21 @@ def screen(job: Job, cfg: Config) -> Screen:
     if not job.jd_complete or len(text) < MIN_COMPLETE_JD_CHARS:
         s.flags.append("JD incomplete")
 
+    incomplete = "JD incomplete" in s.flags
+    if incomplete:
+        # Alert emails and snippets rarely list skills: don't count that against the job.
+        s.must_missing = []
+    fresher = exp.fresher_ok or (exp.min_years is not None and exp.min_years < 1)
+
     if skip:
         s.verdict, s.reasons = "skip", skip
-    elif (
-        not s.must_missing and "check eligibility" not in s.flags and "JD incomplete" not in s.flags
-    ):
-        s.verdict = "apply"
-    else:
+    elif "check eligibility" in s.flags or s.must_missing:
         s.verdict = "maybe"
         if s.must_missing:
             s.reasons.append(f"missing must-have: {', '.join(s.must_missing)}")
+    elif incomplete:
+        # Short JD: a clear fresher signal is enough to queue it for applying.
+        s.verdict = "apply" if fresher else "maybe"
+    else:
+        s.verdict = "apply"
     return s

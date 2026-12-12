@@ -12,10 +12,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from radar.config import Config, load_config
+from radar.emailer import MailSettings, build_email, send_email
 from radar.fetch import enrich_smartrecruiters, fetch_all
 from radar.rank import score
 from radar.report import location_text, write_excel
 from radar.screen import screen
+from radar.sources import gmail_alerts
 from radar.sources.base import SourceResult
 from radar.store import Store
 
@@ -63,11 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="validate config and exit")
     parser.add_argument("--excel", default="out/apply_queue.xlsx")
     parser.add_argument("--companies", default="tools/companies.txt")
-    parser.add_argument(
-        "--mark-notified",
-        action="store_true",
-        help="mark listed jobs as sent so they are not shown again",
-    )
+    parser.add_argument("--no-email", action="store_true", help="skip sending the email")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -93,12 +91,24 @@ def main(argv: list[str] | None = None) -> int:
         if r.source == "smartrecruiters" and r.jobs:
             r.jobs = asyncio.run(enrich_smartrecruiters(r.jobs, cfg))
 
+    if cfg.alerts.enabled:
+        results.extend(gmail_alerts.fetch_alerts(cfg.alerts.days, cfg.alerts.max_messages_per_site))
+
+    mail = MailSettings.from_env() if cfg.email.enabled and not args.no_email else None
     with Store(args.db) as store:
         stats = process(cfg, results, store, started)
         queue = store.pending()
-        write_excel(queue, args.excel)
-        if args.mark_notified:
+        excel = write_excel(queue, args.excel)
+        if mail:
+            subject, html_body, text_body = build_email(
+                queue, results, started, max_in_body=cfg.email.max_jobs_in_body
+            )
+            send_email(mail, subject, html_body, text_body, excel if queue else None)
             store.mark_notified([j.id for j in queue], started)
+            store.commit()
+            print(f"Emailed {len(queue)} jobs to {mail.to}")
+        else:
+            print("Email skipped (GMAIL_ADDRESS / GMAIL_APP_PASSWORD not set or --no-email)")
 
     failed = [r for r in results if not r.ok]
     print(

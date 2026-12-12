@@ -94,6 +94,10 @@ def test_btech_only_and_short_jd_are_maybe():
     assert s.verdict == "maybe" and "check eligibility" in s.flags
     s2 = screen(_job(description="Python SQL role", jd_complete=False), Config())
     assert s2.verdict == "maybe" and "JD incomplete" in s2.flags
+    s3 = screen(_job(title="Python Developer Fresher", jd_complete=False), Config())
+    assert s3.verdict == "apply" and s3.must_missing == []
+    s4 = screen(_job(description="Acme | 0-2 Yrs | Bengaluru", jd_complete=False), Config())
+    assert s4.verdict == "apply" and s4.exp_min == 0
 
 
 def test_skill_matching_avoids_false_hits():
