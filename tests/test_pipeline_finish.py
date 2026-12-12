@@ -267,7 +267,9 @@ def test_main_end_to_end_without_email(tmp_path, monkeypatch):
     append_status("https://jobs.lever.co/razorpay/a1/apply", "Razorpay", "SE", path=status)
 
     async def fake_fetch_all(cfg):
-        b2 = _job(source_job_id="b2", title="Backend Developer", url="https://x.co/b2", apply_url=None)
+        b2 = _job(
+            source_job_id="b2", title="Backend Developer", url="https://x.co/b2", apply_url=None
+        )
         return [_res(_job(), b2)]
 
     monkeypatch.setattr(radar_main, "fetch_all", fake_fetch_all)
@@ -291,3 +293,48 @@ def test_main_end_to_end_without_email(tmp_path, monkeypatch):
     # The job already in status.csv is retired; the other waits for tomorrow's email.
     assert rows["Software Engineer"] is not None and rows["Backend Developer"] is None
     assert json.loads(json.dumps(rows))  # plain data
+
+
+def test_send_email_and_failure_notice(monkeypatch, tmp_path):
+    from radar import emailer, notify
+
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, context=None, timeout=None):
+            assert (host, port) == ("smtp.gmail.com", 465)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, user, pw):
+            assert pw == "abcdabcdabcdabcd"  # spaces in the app password are removed
+
+        def send_message(self, msg):
+            sent.append(msg)
+
+    monkeypatch.setattr(emailer.smtplib, "SMTP_SSL", FakeSMTP)
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "abcd abcd abcd abcd")
+    monkeypatch.setenv("REPORT_TO", "")
+    xlsx = tmp_path / "q.xlsx"
+    xlsx.write_bytes(b"PK\x03\x04")
+    emailer.send_email(emailer.MailSettings.from_env(), "S", "<b>h</b>", "t", xlsx)
+    assert notify.main(["Run failed", "https://github.com/x/runs/1"]) == 0
+    assert [m["Subject"] for m in sent] == ["S", "Run failed"]
+    assert sent[0]["To"] == "me@gmail.com"
+    assert [p.get_filename() for p in sent[0].iter_attachments()] == ["q.xlsx"]
+    assert "https://github.com/x/runs/1" in sent[1].get_body(("plain",)).get_content()
+
+
+def test_workflows_are_valid_yaml():
+    from pathlib import Path
+
+    import yaml
+
+    for wf in (Path(__file__).parent.parent / ".github" / "workflows").glob("*.yml"):
+        data = yaml.safe_load(wf.read_text())
+        assert "jobs" in data, wf

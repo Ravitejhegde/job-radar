@@ -1,24 +1,28 @@
 name: Daily radar
 
-# Phase 1: fetch, screen, rank and store jobs; the apply queue is attached as an Excel
-# artifact. Email delivery arrives in Phase 1c. jobs.db lives on the `data` branch as one
-# force-pushed commit so the repo does not grow.
+# Every morning: fetch every source, screen, rank, store, then email the apply queue
+# (top 25 in the body, the rest in the attached Excel). jobs.db lives on the `data` branch as
+# one force-pushed commit so the repo never grows. status.csv on main is only read here.
 on:
   schedule:
-    - cron: "47 0 * * *" # 06:17 IST
+    - cron: "23 1 * * *" # 06:53 IST; an odd minute avoids the top-of-hour queue
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: daily-radar
+  group: daily-radar # two runs never write the database at the same time
   cancel-in-progress: false
 
 jobs:
   radar:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      REPORT_TO: ${{ secrets.REPORT_TO }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -37,15 +41,19 @@ jobs:
         env:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
         run: |
+          set -o pipefail
           uv run python -m radar --config config.yaml --db data/jobs.db \
-            --excel out/apply_queue.xlsx | tee out_summary.txt
+            --status status.csv --excel out/apply_queue.xlsx | tee out_summary.txt
           { echo '```'; cat out_summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: apply-queue
           path: out/apply_queue.xlsx
           retention-days: 14
+          if-no-files-found: ignore
       - name: Save database
         env:
           REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
@@ -57,3 +65,8 @@ jobs:
           git add -A
           git commit --quiet -m "Radar data $(date -u +%F)"
           git push --quiet --force "$REPO_URL" data
+      - name: Email me if the run failed
+        if: failure()
+        run: |
+          uv run python -m radar.notify "Job Radar: today's run failed" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
