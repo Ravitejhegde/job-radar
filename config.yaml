@@ -1,0 +1,39 @@
+# Job Radar configuration. Copy to config.yaml and edit.
+# Every key is optional; anything left out uses the default in radar/config.py.
+
+profile:
+  degree: MCA
+  graduation_year: null        # e.g. 2025
+  max_min_experience_years: 2  # drop jobs whose MINIMUM experience is above this
+  skills:
+    must_have: [python, sql]
+    nice_to_have: [fastapi, react, typescript, postgresql, docker, git, linux]
+
+locations:
+  preferred_cities: [bengaluru]
+  other_ok_cities: [mysuru, mangaluru, hubballi, dharwad, belagavi, hyderabad]
+  remote_india_ok: true
+
+# Board slugs per ATS. Generate with: python -m tools.discover_ats
+companies:
+  greenhouse: []
+  lever: []
+  ashby: []
+  smartrecruiters: []
+  workable: []
+
+adzuna:
+  enabled: true                # needs ADZUNA_APP_ID and ADZUNA_APP_KEY in the environment
+  where: [Bangalore, Hyderabad]
+  queries:
+    - python fresher
+    - software engineer fresher
+    - graduate engineer trainee
+    - entry level developer
+    - python developer
+  max_days_old: 3
+  max_calls_per_run: 25
+
+limits:
+  concurrency: 5
+  timeout_seconds: 20

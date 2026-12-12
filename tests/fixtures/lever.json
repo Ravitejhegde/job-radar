@@ -1,0 +1,11 @@
+[
+ {"id": "a1b2c3", "text": "Backend Developer (Python)", "createdAt": 1765440000000,
+  "categories": {"location": "Bangalore", "allLocations": ["Bangalore", "Remote - India"], "team": "Engineering", "commitment": "Full-time"},
+  "workplaceType": "hybrid", "hostedUrl": "https://jobs.lever.co/acme/a1b2c3", "applyUrl": "https://jobs.lever.co/acme/a1b2c3/apply",
+  "descriptionPlain": "Join our platform team as an entry level engineer.",
+  "lists": [{"text": "Requirements", "content": "<li>Python</li><li>SQL</li>"}],
+  "additionalPlain": "Freshers welcome."},
+ {"id": "d4e5f6", "text": "Engineering Manager", "createdAt": 1765000000000,
+  "categories": {"location": "Pune"}, "workplaceType": "onsite", "hostedUrl": "https://jobs.lever.co/acme/d4e5f6",
+  "descriptionPlain": "Lead a team."}
+]

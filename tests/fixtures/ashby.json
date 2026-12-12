@@ -1,0 +1,10 @@
+{"apiVersion": "1", "jobs": [
+ {"id": "11111111-2222-3333-4444-555555555555", "title": "Associate Software Engineer", "location": "Bengaluru",
+  "secondaryLocations": [{"location": "Mysore", "address": {"addressLocality": "Mysuru", "addressRegion": "Karnataka", "addressCountry": "India"}}],
+  "department": "Engineering", "team": "Core", "isListed": true, "isRemote": false, "workplaceType": "OnSite",
+  "descriptionHtml": "<p>Graduates with Python.</p>", "descriptionPlain": "Graduates with Python.",
+  "publishedAt": "2026-12-11T05:00:00.000Z", "employmentType": "FullTime",
+  "address": {"postalAddress": {"addressLocality": "Bengaluru", "addressRegion": "Karnataka", "addressCountry": "India"}},
+  "jobUrl": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555", "applyUrl": "https://jobs.ashbyhq.com/acme/11111111-2222-3333-4444-555555555555/application"},
+ {"id": "hidden", "title": "Unlisted role", "location": "Bengaluru", "isListed": false, "jobUrl": "https://jobs.ashbyhq.com/acme/hidden"}
+]}

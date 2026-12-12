@@ -1,0 +1,9 @@
+{"count": 2, "mean": 0, "results": [
+ {"id": "4400001111", "title": "<strong>Python</strong> Developer Fresher", "description": "Looking for freshers with Python and SQL skills to join our...",
+  "redirect_url": "https://www.adzuna.in/land/ad/4400001111", "created": "2026-12-11T08:00:00Z",
+  "company": {"display_name": "Example Tech Pvt Ltd"}, "location": {"display_name": "Bangalore, Karnataka", "area": ["India", "Karnataka", "Bangalore"]},
+  "salary_min": 300000, "salary_max": 450000, "contract_time": "full_time", "category": {"label": "IT Jobs"}},
+ {"id": "4400002222", "title": "Senior Java Lead", "description": "8+ years",
+  "redirect_url": "https://www.adzuna.in/land/ad/4400002222", "created": "2026-12-10T08:00:00Z",
+  "company": {"display_name": "Other Co"}, "location": {"display_name": "Hyderabad", "area": ["India", "Telangana", "Hyderabad"]}}
+]}

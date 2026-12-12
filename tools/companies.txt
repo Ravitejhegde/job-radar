@@ -1,0 +1,87 @@
+# Candidate companies with engineering teams in Bengaluru or remote-India hiring.
+# One name per line. discover_ats.py tries likely board slugs on each supported ATS.
+# Edit freely: add companies you like, remove ones you don't.
+
+# Indian product companies and startups
+Razorpay
+CRED
+Swiggy
+Zepto
+Meesho
+Groww
+Zerodha
+PhonePe
+Flipkart
+Myntra
+Dream11
+ShareChat
+Unacademy
+upGrad
+PhysicsWallah
+Urban Company
+Licious
+Rapido
+Ola
+Udaan
+Postman
+BrowserStack
+Freshworks
+Zoho
+Chargebee
+Hasura
+Atlan
+Setu
+Jupiter
+Slice
+Fi
+Khatabook
+Dunzo
+Cars24
+Spinny
+Nykaa
+Lenskart
+InMobi
+Juspay
+Sprinklr
+MindTickle
+Darwinbox
+LeadSquared
+Innovaccer
+Druva
+Whatfix
+Exotel
+Haptik
+Yellow.ai
+Uniphore
+Glance
+Delhivery
+BharatPe
+Paytm
+Ather Energy
+Ninjacart
+Jar
+Smallcase
+Acko
+Digit Insurance
+
+# Global companies with India engineering
+Stripe
+Atlassian
+Databricks
+Okta
+Twilio
+Grammarly
+GitLab
+Cloudflare
+MongoDB
+Elastic
+Confluent
+HashiCorp
+Coinbase
+Rubrik
+Nutanix
+Visa
+Bosch
+Canva
+Sumo Logic
+Deliveroo
