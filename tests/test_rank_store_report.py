@@ -118,6 +118,9 @@ def test_excel_report(tmp_path):
         process(Config(), [_results(_job())], st, NOW)
         path = write_excel(st.pending(), tmp_path / "q.xlsx")
     ws = load_workbook(path).active
-    assert ws["A1"].value == "Verdict"
-    assert ws["A2"].value == "apply"
-    assert ws["K2"].hyperlink.target == "https://jobs.lever.co/razorpay/a1"
+    header = [c.value for c in ws[1]]
+    assert header[:3] == ["ID", "Verdict", "Score"]
+    assert ws["A2"].value == 1 and ws["B2"].value == "apply"
+    link = ws.cell(row=2, column=header.index("Apply link") + 1)
+    assert link.hyperlink.target == "https://jobs.lever.co/razorpay/a1"
+    assert ws.cell(row=2, column=header.index("Resume") + 1).value == "backend"

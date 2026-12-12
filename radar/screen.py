@@ -201,6 +201,10 @@ def screen(job: Job, cfg: Config) -> Screen:
 
     if is_senior(job.title):
         skip.append(f"senior title: {job.title}")
+    for word in cfg.screening.skip_title_words:
+        if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", job.title, re.I):
+            skip.append(f"title word you skip: {word}")
+            break
     if not location_ok(job, cfg):
         skip.append(f"location not in your list: {job.location_raw or 'unknown'}")
     if not role_ok(job, cfg):
@@ -230,6 +234,9 @@ def screen(job: Job, cfg: Config) -> Screen:
         skip.append(f"batch {', '.join(map(str, years))} only (you: {grad})")
 
     sm = _SCAM_RE.search(text)
+    if not sm and cfg.screening.scam_phrases:
+        extra = "|".join(re.escape(x) for x in cfg.screening.scam_phrases)
+        sm = re.search(rf"(?<!\w)(?:{extra})(?!\w)", text, re.I)
     if sm:
         skip.append("asks for a fee or deposit")
         s.flags.append("possible scam")
@@ -245,6 +252,9 @@ def screen(job: Job, cfg: Config) -> Screen:
         # Alert emails and snippets rarely list skills: don't count that against the job.
         s.must_missing = []
     fresher = exp.fresher_ok or (exp.min_years is not None and exp.min_years < 1)
+
+    if s.must_missing and cfg.screening.skip_if_must_missing:
+        skip.append(f"missing must-have: {', '.join(s.must_missing)}")
 
     if skip:
         s.verdict, s.reasons = "skip", skip

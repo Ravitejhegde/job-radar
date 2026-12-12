@@ -53,6 +53,9 @@ class ProfileConfig(_Strict):
             "associate engineer",
             "graduate engineer",
             "trainee",
+            "machine learning engineer",
+            "ml engineer",
+            "ai engineer",
         ]
     )
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
@@ -213,11 +216,53 @@ class AlertsConfig(_Strict):
     enabled: bool = True
     days: int = 2
     max_messages_per_site: int = 60
+    # "All Mail" also finds alerts a Gmail filter archived or labelled. Falls back to INBOX.
+    folder: str = "[Gmail]/All Mail"
+
+
+class JSearchConfig(_Strict):
+    """JSearch on RapidAPI (free plan: 200 requests a month). Needs RAPIDAPI_KEY."""
+
+    enabled: bool = True
+    queries: list[str] = Field(
+        default_factory=lambda: [
+            "python developer fresher in Bengaluru",
+            "software engineer fresher in Bengaluru",
+            "full stack developer fresher in Bengaluru",
+            "backend developer entry level in India",
+            "machine learning engineer fresher in Bengaluru",
+            "associate software engineer in Bengaluru",
+        ]
+    )
+    date_posted: str = "today"  # all | today | 3days | week | month
+    max_calls_per_run: int = 6  # one run a day x 6 = about 180 a month, under the free 200
 
 
 class EmailConfig(_Strict):
     enabled: bool = True
     max_jobs_in_body: int = 25
+
+
+class ScreeningConfig(_Strict):
+    """Verdict rules you can tune without touching code."""
+
+    # True: a job missing a must-have skill is skipped instead of shown as "maybe".
+    skip_if_must_missing: bool = False
+    # Extra title words that always mean skip, e.g. ["sap", "mainframe"].
+    skip_title_words: list[str] = Field(default_factory=list)
+    # Extra phrases that mark a posting as a possible scam (fee, deposit ...).
+    scam_phrases: list[str] = Field(default_factory=list)
+
+
+class TrackingConfig(_Strict):
+    """status.csv: your Applied / Interview / Rejected marks. The daily run only reads it."""
+
+    status_file: str = "status.csv"
+    follow_up_after_days: int = 7
+
+
+class HealthConfig(_Strict):
+    warn_after_empty_runs: int = 3  # warn when a source returns nothing this many runs in a row
 
 
 class LimitsConfig(_Strict):
@@ -234,8 +279,31 @@ class Config(_Strict):
     company_tiers: CompanyTiers = Field(default_factory=CompanyTiers)
     company_aliases: dict[str, str] = Field(default_factory=dict)  # "razorpaysoftware": "Razorpay"
     adzuna: AdzunaConfig = Field(default_factory=AdzunaConfig)
+    jsearch: JSearchConfig = Field(default_factory=JSearchConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
+    screening: ScreeningConfig = Field(default_factory=ScreeningConfig)
+    tracking: TrackingConfig = Field(default_factory=TrackingConfig)
+    health: HealthConfig = Field(default_factory=HealthConfig)
+    # Resume versions and the JD words that pick each one. The email names the best fit;
+    # profile.yaml on your PC maps the same names to files for the apply assistant.
+    resume_variants: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            "backend": ["python", "fastapi", "django", "flask", "sql", "postgresql", "api"],
+            "fullstack": ["react", "typescript", "javascript", "angular", "node", "frontend"],
+            "ml": [
+                "machine learning",
+                "deep learning",
+                "ai",
+                "computer vision",
+                "pytorch",
+                "tensorflow",
+                "opencv",
+                "data science",
+                "nlp",
+            ],
+        }
+    )
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
 
 

@@ -3,11 +3,19 @@
 
 profile:
   degree: MCA
-  graduation_year: null        # e.g. 2025
+  graduation_year: null      # your passing-out year, e.g. 2026
   max_min_experience_years: 2  # drop jobs whose MINIMUM experience is above this
   skills:
     must_have: [python, sql]
-    nice_to_have: [fastapi, react, typescript, postgresql, docker, git, linux]
+    nice_to_have: [fastapi, react, typescript, angular, postgresql, docker, git, linux,
+                   machine learning, opencv]
+    synonyms:
+      postgresql: [postgres, psql]
+      javascript: [js, ecmascript]
+      typescript: [ts]
+      react: [react.js, reactjs]
+      angular: [angularjs, angular.js]
+      machine learning: [ml, deep learning]
 
 locations:
   preferred_cities: [bengaluru]
@@ -44,6 +52,45 @@ adzuna:
     - python developer
   max_days_old: 3
   max_calls_per_run: 25
+
+# JSearch (Google for Jobs data) on RapidAPI. Needs the RAPIDAPI_KEY secret. The free plan
+# gives 200 requests a month; 6 calls a run x 1 run a day stays inside it.
+jsearch:
+  enabled: true
+  date_posted: today
+  max_calls_per_run: 6
+  # queries: ["python developer fresher in Bengaluru", ...]   # defaults in radar/config.py
+
+# LinkedIn and Naukri job-alert emails, read from your Gmail (GMAIL_* secrets).
+alerts:
+  enabled: true
+  days: 2
+  folder: "[Gmail]/All Mail"   # also finds alerts a Gmail filter archived; falls back to INBOX
+
+email:
+  enabled: true
+  max_jobs_in_body: 25         # the rest go in the attached Excel (Gmail clips big emails)
+
+# Verdict rules you can change without touching code.
+screening:
+  skip_if_must_missing: false  # true = a job missing python or sql is skipped, not "maybe"
+  skip_title_words: []         # e.g. [sap, mainframe, cobol]
+  scam_phrases: []             # extra fee/deposit wording to treat as a scam
+
+# status.csv is yours: the daily run only reads it.
+tracking:
+  status_file: status.csv
+  follow_up_after_days: 7
+
+health:
+  warn_after_empty_runs: 3
+
+# Resume versions and the words that pick each. Name the files in profile.yaml on your PC.
+resume_variants:
+  backend: [python, fastapi, django, flask, sql, postgresql, api]
+  fullstack: [react, typescript, javascript, angular, node, frontend]
+  ml: [machine learning, deep learning, ai, computer vision, pytorch, tensorflow, opencv,
+       data science, nlp]
 
 limits:
   concurrency: 5

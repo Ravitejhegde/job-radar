@@ -46,12 +46,13 @@ async def get_json(
     *,
     params: dict[str, Any] | None = None,
     retries: int = 2,
+    headers: dict[str, str] | None = None,
 ) -> Any:
     """GET a URL and return parsed JSON, retrying transient failures with backoff."""
     attempt = 0
     while True:
         try:
-            resp = await client.get(url, params=params)
+            resp = await client.get(url, params=params, headers=headers)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             if attempt >= retries:
                 raise SourceError(f"network error: {exc.__class__.__name__}") from exc

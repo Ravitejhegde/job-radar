@@ -1,0 +1,53 @@
+{
+  "status": "OK",
+  "request_id": "test",
+  "parameters": {
+    "query": "python developer fresher in Bengaluru",
+    "page": 1,
+    "num_pages": 1
+  },
+  "data": [
+    {
+      "job_id": "abc123==",
+      "employer_name": "Example Analytics Pvt Ltd",
+      "job_title": "Python Developer (Fresher)",
+      "job_apply_link": "https://www.linkedin.com/jobs/view/4100000001",
+      "job_apply_is_direct": false,
+      "apply_options": [
+        {
+          "publisher": "LinkedIn",
+          "apply_link": "https://www.linkedin.com/jobs/view/4100000001",
+          "is_direct": false
+        },
+        {
+          "publisher": "Example Careers",
+          "apply_link": "https://jobs.lever.co/example/1111-2222?lever-source=google",
+          "is_direct": true
+        }
+      ],
+      "job_description": "We are hiring freshers (2025/2026 batch) to build Python and SQL services. Any graduate or MCA can apply. You will write FastAPI services, PostgreSQL queries and tests. Work from our Bengaluru office with a small team. Good communication and problem solving skills. Knowledge of Git and Linux is a plus. Training will be provided for six weeks before you join a product squad. We offer health insurance, learning budget and flexible hours for everyone on the team. You will pair with senior engineers, review pull requests, write unit tests with pytest and learn how we deploy with Docker on AWS. We value curiosity and clear writing.",
+      "job_is_remote": false,
+      "job_posted_at_datetime_utc": "2026-12-12T03:00:00.000Z",
+      "job_city": "Bengaluru",
+      "job_state": "Karnataka",
+      "job_country": "IN",
+      "job_employment_type": "FULLTIME",
+      "job_min_salary": 50000,
+      "job_max_salary": 70000,
+      "job_salary_period": "MONTH"
+    },
+    {
+      "job_id": "def456==",
+      "employer_name": "Remote Co",
+      "job_title": "Backend Engineer",
+      "job_apply_link": "https://www.naukri.com/job-listings-backend-engineer-remote-co-0-to-1-years-101224500999",
+      "job_apply_is_direct": false,
+      "apply_options": [],
+      "job_description": "Short JD.",
+      "job_is_remote": true,
+      "job_posted_at_datetime_utc": "2026-12-11T10:00:00.000Z",
+      "job_location": "India",
+      "job_country": "IN"
+    }
+  ]
+}

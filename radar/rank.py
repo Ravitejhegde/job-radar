@@ -5,6 +5,7 @@ Skills 40 · Experience 20 · Location 15 · Company 15 · Recency 10
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -96,3 +97,23 @@ def score(job: Job, sc: Screen, cfg: Config, now: datetime | None = None) -> Sco
         reasons.append("new today" if age_days == 0 else "posted yesterday")
 
     return Score(total=sum(parts.values()), parts=parts, reasons=reasons, company_tier=tier)
+
+
+def pick_resume_variant(job: Job, cfg: Config) -> str | None:
+    """Name of the resume version whose keywords appear most in the title and JD.
+
+    Title hits count three times. Ties go to the first variant listed in config.yaml.
+    """
+    if not cfg.resume_variants:
+        return None
+    title = job.title.lower()
+    body = job.description.lower()
+    best, best_hits = None, 0
+    for name, words in cfg.resume_variants.items():
+        hits = 0
+        for w in words:
+            pat = rf"(?<![\w.#+]){re.escape(w.lower())}(?![\w#+])"
+            hits += 3 * len(re.findall(pat, title)) + len(re.findall(pat, body))
+        if hits > best_hits:
+            best, best_hits = name, hits
+    return best or next(iter(cfg.resume_variants))

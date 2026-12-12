@@ -81,6 +81,7 @@ def test_get_json_404_raises_notfound():
 
 
 def test_adzuna_without_keys_reports_error(monkeypatch):
+    monkeypatch.delenv("RAPIDAPI_KEY", raising=False)
     monkeypatch.delenv("ADZUNA_APP_ID", raising=False)
     monkeypatch.delenv("ADZUNA_APP_KEY", raising=False)
     cfg = Config()
@@ -92,4 +93,6 @@ def test_adzuna_without_keys_reports_error(monkeypatch):
             return await fetch_all(cfg, client)
 
     results = asyncio.run(run())
-    assert results[-1].source == "adzuna" and "not set" in results[-1].error
+    by_source = {r.source: r for r in results if r.source in {"adzuna", "jsearch"}}
+    assert "not set" in by_source["adzuna"].error
+    assert "RAPIDAPI_KEY not set" in by_source["jsearch"].error

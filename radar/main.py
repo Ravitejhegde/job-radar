@@ -14,12 +14,14 @@ from pathlib import Path
 from radar.config import Config, load_config
 from radar.emailer import MailSettings, build_email, send_email
 from radar.fetch import enrich_smartrecruiters, fetch_all
-from radar.rank import score
+from radar.health import source_health, warnings
+from radar.rank import pick_resume_variant, score
 from radar.report import location_text, write_excel
 from radar.screen import screen
 from radar.sources import gmail_alerts
 from radar.sources.base import SourceResult
-from radar.store import Store
+from radar.store import Store, StoredJob
+from radar.tracking import Entry, canonical_url, follow_ups, read_entries, week_stats
 
 log = logging.getLogger("radar")
 
@@ -47,7 +49,8 @@ def process(
             stats["fetched"] += 1
             sc = screen(job, cfg)
             sco = score(job, sc, cfg, now=started)
-            _, is_new = store.upsert(job, r.target, sc, sco, now=started)
+            variant = pick_resume_variant(job, cfg)
+            _, is_new = store.upsert(job, r.target, sc, sco, now=started, resume_variant=variant)
             if is_new:
                 stats["new"] += 1
                 new_counts[(r.source, r.target)] = new_counts.get((r.source, r.target), 0) + 1
@@ -58,6 +61,17 @@ def process(
     return stats
 
 
+def split_tracked(
+    queue: list[StoredJob], latest: dict[str, Entry]
+) -> tuple[list[StoredJob], list[StoredJob]]:
+    """(still to do, already in status.csv). Any known link of the job counts as a match."""
+    todo, tracked = [], []
+    for j in queue:
+        links = {canonical_url(u) for u in [j.url, j.apply_url or "", *j.urls] if u}
+        (tracked if links & latest.keys() else todo).append(j)
+    return todo, tracked
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="radar", description="Job Radar daily run")
     parser.add_argument("--config", default="config.yaml")
@@ -65,6 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="validate config and exit")
     parser.add_argument("--excel", default="out/apply_queue.xlsx")
     parser.add_argument("--companies", default="tools/companies.txt")
+    parser.add_argument("--status", help="status.csv path (default: tracking.status_file)")
     parser.add_argument("--no-email", action="store_true", help="skip sending the email")
     args = parser.parse_args(argv)
 
@@ -80,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg = ensure_boards(cfg, db_dir, Path(args.companies))
     print(
         f"Config OK: {cfg.companies.count()} ATS boards, "
-        f"Adzuna {'on' if cfg.adzuna.enabled else 'off'}"
+        f"Adzuna {'on' if cfg.adzuna.enabled else 'off'}, "
+        f"JSearch {'on' if cfg.jsearch.enabled else 'off'}, "
+        f"alert emails {'on' if cfg.alerts.enabled else 'off'}"
     )
     if args.dry_run:
         return 0
@@ -92,16 +109,36 @@ def main(argv: list[str] | None = None) -> int:
             r.jobs = asyncio.run(enrich_smartrecruiters(r.jobs, cfg))
 
     if cfg.alerts.enabled:
-        results.extend(gmail_alerts.fetch_alerts(cfg.alerts.days, cfg.alerts.max_messages_per_site))
+        results.extend(
+            gmail_alerts.fetch_alerts(
+                cfg.alerts.days, cfg.alerts.max_messages_per_site, cfg.alerts.folder
+            )
+        )
+
+    status_path = Path(args.status or cfg.tracking.status_file)
+    entries = read_entries(status_path)
+    latest = {canonical_url(e.url): e for e in entries}
+    today = started.date()
+    due = follow_ups(latest, today, cfg.tracking.follow_up_after_days)
+    stats_week = week_stats(entries, today)
 
     mail = MailSettings.from_env() if cfg.email.enabled and not args.no_email else None
-    with Store(args.db) as store:
+    with Store(args.db, aliases=cfg.company_aliases) as store:
         stats = process(cfg, results, store, started)
-        queue = store.pending()
+        queue, tracked = split_tracked(store.pending(), latest)
+        if tracked:
+            store.mark_notified([j.id for j in tracked], started)  # you already acted on these
+            store.commit()
+        health = source_health(results, store.source_history(), cfg.health.warn_after_empty_runs)
         excel = write_excel(queue, args.excel)
         if mail:
             subject, html_body, text_body = build_email(
-                queue, results, started, max_in_body=cfg.email.max_jobs_in_body
+                queue,
+                health,
+                started,
+                max_in_body=cfg.email.max_jobs_in_body,
+                follow_ups=due,
+                stats=stats_week,
             )
             send_email(mail, subject, html_body, text_body, excel if queue else None)
             store.mark_notified([j.id for j in queue], started)
@@ -114,13 +151,21 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Fetched {stats['fetched']} postings, {stats['new']} new, {stats['closed']} closed, "
         f"{len(failed)} failed targets. Queue: {len(queue)} -> {args.excel}"
+        f"{f' ({len(tracked)} already in status.csv)' if tracked else ''}"
     )
     for j in queue[:25]:
         flags = f" [{', '.join(j.flags)}]" if j.flags else ""
         where = location_text(j)
-        print(f"  {j.verdict.upper():5} {j.score:3}  {j.title} - {j.company} - {where}{flags}")
-    for r in failed:
-        print(f"  FAILED {r.source} {r.target}: {r.error}")
+        print(
+            f"  #{j.id:<5} {j.verdict.upper():5} {j.score:3}  {j.title} - {j.company} - "
+            f"{where}{flags}"
+        )
+    for h in health:
+        print(f"  {h.source:18} targets {h.targets:3}  postings {h.postings:5}  {h.status}")
+    for w in warnings(health):
+        print(f"WARNING {w}")
+    if due:
+        print(f"Follow-ups due: {len(due)}")
     return 0
 
 

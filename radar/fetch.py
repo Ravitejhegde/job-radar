@@ -10,7 +10,7 @@ import httpx
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
-from radar.sources import ATS_ADAPTERS, adzuna, smartrecruiters
+from radar.sources import ATS_ADAPTERS, adzuna, jsearch, smartrecruiters
 from radar.sources.base import SourceError, SourceResult
 
 
@@ -55,6 +55,11 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 results.extend(await adzuna.fetch_all(client, cfg.adzuna, cfg.limits.retries))
             except Exception as exc:  # noqa: BLE001
                 results.append(SourceResult(adzuna.NAME, "all", error=f"unexpected {exc}"))
+        if cfg.jsearch.enabled:
+            try:
+                results.extend(await jsearch.fetch_all(client, cfg.jsearch, cfg.limits.retries))
+            except Exception as exc:  # noqa: BLE001
+                results.append(SourceResult(jsearch.NAME, "all", error=f"unexpected {exc}"))
         return results
     finally:
         if own_client:

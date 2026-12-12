@@ -210,7 +210,19 @@ def site_for(sender: str) -> str | None:
     return None
 
 
-def fetch_alerts(days: int = 2, max_messages: int = 60) -> list[SourceResult]:
+def _select(imap: imaplib.IMAP4, folder: str) -> None:
+    """Open `folder` read-only (never marks mail as read); fall back to INBOX."""
+    for name in (folder, "INBOX"):
+        quoted = f'"{name}"' if " " in name and not name.startswith('"') else name
+        typ, _ = imap.select(quoted, readonly=True)
+        if typ == "OK":
+            return
+    raise imaplib.IMAP4.error(f"could not open {folder} or INBOX")
+
+
+def fetch_alerts(
+    days: int = 2, max_messages: int = 60, folder: str = "[Gmail]/All Mail"
+) -> list[SourceResult]:
     """Read recent alert emails. Needs GMAIL_ADDRESS and GMAIL_APP_PASSWORD."""
     user = os.environ.get("GMAIL_ADDRESS", "").strip()
     password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
@@ -221,7 +233,7 @@ def fetch_alerts(days: int = 2, max_messages: int = 60) -> list[SourceResult]:
     try:
         with imaplib.IMAP4_SSL(IMAP_HOST) as imap:
             imap.login(user, password)
-            imap.select("INBOX", readonly=True)  # never marks your mail as read
+            _select(imap, folder)
             for site in SENDERS:
                 domain = SENDERS[site][-1]
                 typ, data = imap.search(None, "SINCE", since, "FROM", domain)

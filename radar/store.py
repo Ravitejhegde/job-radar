@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +16,9 @@ from radar.rank import Score
 from radar.screen import Screen
 from radar.sources.base import SourceResult
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+COMPLETE_LISTINGS = {"greenhouse", "lever", "ashby", "smartrecruiters", "workable"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -79,8 +81,24 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 
-def fingerprint(company: str, title: str) -> str:
-    key = f"{norm_company(company)}|{norm_title(title)}"
+# Each entry upgrades the database by one version. Never edit an old step; add a new one.
+_MIGRATIONS: dict[int, str] = {
+    2: "ALTER TABLE jobs ADD COLUMN resume_variant TEXT;",
+}
+
+
+def canonical_company(name: str, aliases: dict[str, str] | None = None) -> str:
+    """Normalised company name after applying your alias map (config.yaml company_aliases)."""
+    norm = norm_company(name)
+    if aliases:
+        lookup = {norm_company(k): v for k, v in aliases.items()}
+        if norm in lookup:
+            return norm_company(lookup[norm])
+    return norm
+
+
+def fingerprint(company: str, title: str, aliases: dict[str, str] | None = None) -> str:
+    key = f"{canonical_company(company, aliases)}|{norm_title(title)}"
     return hashlib.sha1(key.encode()).hexdigest()[:20]
 
 
@@ -109,11 +127,22 @@ class StoredJob:
     first_seen: str
     sources: list[str]
     company_tier: int | None
+    resume_variant: str | None = None
+    urls: list[str] = field(default_factory=list)  # every known link (ATS, alert, Adzuna)
+    description: str = ""
+    notified_at: str | None = None
+    closed_at: str | None = None
+
+    @property
+    def link(self) -> str:
+        return self.apply_url or self.url
 
 
 class Store:
-    def __init__(self, path: str | Path = "jobs.db") -> None:
+    def __init__(self, path: str | Path = "jobs.db", aliases: dict[str, str] | None = None) -> None:
         self.path = str(path)
+        self.aliases = aliases or {}
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
@@ -133,17 +162,26 @@ class Store:
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
             self.db.executescript(_SCHEMA)
-            self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            self.db.commit()
+            version = 1
+        for v in range(version + 1, SCHEMA_VERSION + 1):
+            self.db.executescript(_MIGRATIONS[v])
+        self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self.db.commit()
 
     # ------------------------------------------------------------------ writes
 
     def upsert(
-        self, job: Job, target: str, sc: Screen, score: Score, now: datetime
+        self,
+        job: Job,
+        target: str,
+        sc: Screen,
+        score: Score,
+        now: datetime,
+        resume_variant: str | None = None,
     ) -> tuple[int, bool]:
         """Insert or merge a job. Returns (job_id, is_new)."""
         ts = _iso(now)
-        fp = fingerprint(job.company, job.title)
+        fp = fingerprint(job.company, job.title, self.aliases)
         row = self.db.execute(
             "SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?",
             (job.source, job.source_job_id),
@@ -164,6 +202,7 @@ class Store:
             "exp_min": sc.exp_min,
             "exp_max": sc.exp_max,
             "company_tier": score.company_tier,
+            "resume_variant": resume_variant,
         }
         is_new = job_id is None
         if is_new:
@@ -171,13 +210,13 @@ class Store:
                 """INSERT INTO jobs (fingerprint, title, company, company_norm, cities, remote,
                    location_raw, url, apply_url, description, jd_complete, salary_min, salary_max,
                    posted_at, first_seen, last_seen, verdict, score, score_parts, reasons, flags,
-                   evidence, must_missing, exp_min, exp_max, company_tier)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   evidence, must_missing, exp_min, exp_max, company_tier, resume_variant)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     fp,
                     job.title,
                     job.company,
-                    norm_company(job.company),
+                    canonical_company(job.company, self.aliases),
                     json.dumps(job.cities),
                     int(job.remote),
                     job.location_raw,
@@ -255,7 +294,11 @@ class Store:
 
     def close_missing(self, results: Iterable[SourceResult], run_started: datetime) -> int:
         """Mark jobs closed when a board fetched fine but no longer lists them."""
-        ok_targets = [(r.source, r.target) for r in results if r.ok and r.source != "adzuna"]
+        # Only ATS boards list every open job; search APIs and alert emails do not, so a job
+        # missing from them says nothing about whether it closed.
+        ok_targets = [
+            (r.source, r.target) for r in results if r.ok and r.source in COMPLETE_LISTINGS
+        ]
         if not ok_targets:
             return 0
         ts = _iso(run_started)
@@ -289,16 +332,29 @@ class Store:
 
     def pending(self, include_skipped: bool = False, limit: int | None = None) -> list[StoredJob]:
         """Open jobs never emailed before: apply first, then maybe, best score first."""
-        where = "notified_at IS NULL AND closed_at IS NULL"
+        where = "j.notified_at IS NULL AND j.closed_at IS NULL"
         if not include_skipped:
-            where += " AND verdict != 'skip'"
-        sql = f"""SELECT j.*, GROUP_CONCAT(DISTINCT s.source) AS srcs FROM jobs j
-                  LEFT JOIN job_sources s ON s.job_id = j.id WHERE {where} GROUP BY j.id
-                  ORDER BY CASE verdict WHEN 'apply' THEN 0 WHEN 'maybe' THEN 1 ELSE 2 END,
-                  score DESC, first_seen DESC"""
+            where += " AND j.verdict != 'skip'"
+        sql = f"""{_SELECT} WHERE {where} GROUP BY j.id
+                  ORDER BY CASE j.verdict WHEN 'apply' THEN 0 WHEN 'maybe' THEN 1 ELSE 2 END,
+                  j.score DESC, j.first_seen DESC"""
         if limit:
             sql += f" LIMIT {int(limit)}"
         return [self._to_stored(r) for r in self.db.execute(sql)]
+
+    def get(self, job_id: int) -> StoredJob | None:
+        row = self.db.execute(f"{_SELECT} WHERE j.id = ? GROUP BY j.id", (job_id,)).fetchone()
+        return self._to_stored(row) if row else None
+
+    def recent(self, days: int = 14, include_skipped: bool = False) -> list[StoredJob]:
+        """Open jobs first seen in the last `days` days (for the dashboard)."""
+        where = "j.closed_at IS NULL AND j.first_seen >= datetime('now', ?)"
+        if not include_skipped:
+            where += " AND j.verdict != 'skip'"
+        sql = f"""{_SELECT} WHERE {where} GROUP BY j.id
+                  ORDER BY CASE j.verdict WHEN 'apply' THEN 0 WHEN 'maybe' THEN 1 ELSE 2 END,
+                  j.score DESC"""
+        return [self._to_stored(r) for r in self.db.execute(sql, (f"-{int(days)} days",))]
 
     def counts(self) -> dict[str, int]:
         rows = self.db.execute(
@@ -307,8 +363,23 @@ class Store:
         )
         return {r["v"]: r["n"] for r in rows}
 
+    def source_history(self, limit_runs: int = 10) -> dict[str, list[tuple[int, int, int]]]:
+        """Per source, newest run first: (postings fetched, failed targets, targets)."""
+        rows = self.db.execute(
+            """SELECT run_id, MIN(started_at) AS started, source, SUM(fetched) AS fetched,
+                      SUM(error IS NOT NULL) AS failed, COUNT(*) AS targets
+               FROM runs GROUP BY run_id, source ORDER BY started DESC"""
+        )
+        out: dict[str, list[tuple[int, int, int]]] = {}
+        for r in rows:
+            hist = out.setdefault(r["source"], [])
+            if len(hist) < limit_runs:
+                hist.append((int(r["fetched"]), int(r["failed"]), int(r["targets"])))
+        return out
+
     @staticmethod
     def _to_stored(r: sqlite3.Row) -> StoredJob:
+        keys = r.keys()
         return StoredJob(
             id=r["id"],
             title=r["title"],
@@ -329,4 +400,15 @@ class Store:
             first_seen=r["first_seen"],
             sources=(r["srcs"] or "").split(",") if r["srcs"] else [],
             company_tier=r["company_tier"],
+            resume_variant=r["resume_variant"],
+            urls=[u for u in (r["surls"] or "").split("\n") if u] if "surls" in keys else [],
+            description=r["description"],
+            notified_at=r["notified_at"],
+            closed_at=r["closed_at"],
         )
+
+
+_SELECT = """SELECT j.*, GROUP_CONCAT(DISTINCT s.source) AS srcs,
+                    (SELECT GROUP_CONCAT(u, char(10)) FROM (SELECT DISTINCT url AS u FROM
+                     job_sources WHERE job_id = j.id)) AS surls
+             FROM jobs j LEFT JOIN job_sources s ON s.job_id = j.id"""
