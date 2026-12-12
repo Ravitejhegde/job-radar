@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><title>Example AI - ML Engineer</title></head>
+<body>
+<form id="ashby" onsubmit="event.preventDefault(); document.body.innerHTML='<p>Thanks for applying!</p>';">
+  <div><label id="lbl-name" for="name">Name</label><input id="name" type="text"></div>
+  <div><label id="lbl-mail">Email</label><input type="email" aria-labelledby="lbl-mail"></div>
+  <div><span id="lbl-city">Where are you located?</span>
+    <input id="city" role="combobox" aria-labelledby="lbl-city" autocomplete="off">
+    <ul id="city-list" hidden></ul><input type="hidden" id="city-value"></div>
+  <fieldset><legend>Are you authorized to work in India?</legend>
+    <input type="radio" id="auth-y" name="auth" value="y"><label for="auth-y">Yes</label>
+    <input type="radio" id="auth-n" name="auth" value="n"><label for="auth-n">No</label></fieldset>
+  <button type="submit">Submit Application</button>
+</form>
+<script>
+  const cities = ["Bengaluru, Karnataka, India", "Bengaluru Rural, India", "Mumbai, India"];
+  const box = document.getElementById("city"), list = document.getElementById("city-list");
+  box.addEventListener("input", () => {
+    const hits = cities.filter(c => c.toLowerCase().startsWith(box.value.toLowerCase()));
+    list.innerHTML = hits.map(c => `<li role="option">${c}</li>`).join("");
+    list.hidden = !hits.length;
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = list.querySelector("li");
+      if (first) { box.value = first.textContent; document.getElementById("city-value").value = first.textContent; list.hidden = true; }
+    }
+  });
+</script>
+</body></html>

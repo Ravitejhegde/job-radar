@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><title>Example Labs - Backend Developer</title></head>
+<body>
+<form id="lever" onsubmit="event.preventDefault(); document.body.innerHTML='<h3>Application submitted!</h3>';">
+  <div class="application-question"><div class="application-label">Full name<span class="required">✱</span></div>
+    <div class="application-field"><input type="text" name="name" required></div></div>
+  <div class="application-question"><div class="application-label">Email<span class="required">✱</span></div>
+    <div class="application-field"><input type="email" name="email" required></div></div>
+  <div class="application-question"><div class="application-label">Phone</div>
+    <div class="application-field"><input type="text" name="phone"></div></div>
+  <div class="application-question"><div class="application-label">Current company</div>
+    <div class="application-field"><input type="text" name="org"></div></div>
+  <div class="application-question"><div class="application-label">Current location</div>
+    <div class="application-field"><input type="text" name="location"></div></div>
+  <div class="application-question"><div class="application-label">LinkedIn URL</div>
+    <div class="application-field"><input type="text" name="urls[LinkedIn]"></div></div>
+  <div class="application-question"><div class="application-label">GitHub URL</div>
+    <div class="application-field"><input type="text" name="urls[GitHub]"></div></div>
+  <div class="application-question"><div class="application-label">Resume/CV<span class="required">✱</span></div>
+    <div class="application-field"><input type="file" name="resume" id="resume-upload-input"></div></div>
+  <div class="application-question custom-question">
+    <div class="application-label"><div class="text">Will you now or in the future require visa sponsorship?<span class="required">✱</span></div></div>
+    <ul>
+      <li><label><input type="radio" name="cards[a1][field0]" value="Yes"><span>Yes</span></label></li>
+      <li><label><input type="radio" name="cards[a1][field0]" value="No"><span>No</span></label></li>
+    </ul></div>
+  <div class="application-question custom-question">
+    <div class="application-label"><div class="text">Notice period</div></div>
+    <select name="cards[a1][field1]"><option value="">Select...</option><option>Immediate</option>
+      <option>15 days</option><option>30 days</option></select></div>
+  <div class="application-question custom-question">
+    <div class="application-label"><div class="text">Expected CTC (LPA)</div></div>
+    <input type="text" name="cards[a1][field2]"></div>
+  <div class="application-question"><div class="application-label">Additional information</div>
+    <textarea name="comments"></textarea></div>
+  <button type="submit" class="template-btn-submit">Submit application</button>
+</form>
+</body></html>

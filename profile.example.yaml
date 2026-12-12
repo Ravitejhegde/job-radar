@@ -1,0 +1,69 @@
+# Your details for the apply assistant. Copy to profile.yaml (git-ignored: it never leaves
+# your PC) and fill it in. Fields you leave empty are never typed into a form.
+
+first_name: Ravitej
+last_name: Hegde
+email: you@example.com          # the address you want recruiters to use
+phone: "+91 90000 00000"
+city: Bengaluru
+country: India
+linkedin: https://www.linkedin.com/in/your-handle
+github: https://github.com/your-handle
+portfolio: https://your-site.example
+degree: MCA
+college: KLE Institute of Technology, Hubballi
+graduation_year: 2026
+current_company: ""             # empty = fresher
+current_ctc: "0"
+expected_ctc: ""                # e.g. "6 LPA"; empty = you type it each time
+notice_period: Immediate
+years_of_experience: "0"
+gender: ""                      # never auto-filled; personal questions are always left to you
+
+# Resume versions. The names match resume_variants in config.yaml, so the daily email's
+# "resume: backend" picks the right file. keywords are used when there is no suggestion.
+resumes:
+  backend:
+    path: ~/Documents/Resumes/Ravitej_Hegde_Backend.pdf
+    keywords: [python, fastapi, django, sql, api, backend]
+  fullstack:
+    path: ~/Documents/Resumes/Ravitej_Hegde_FullStack.pdf
+    keywords: [react, angular, typescript, frontend, full stack]
+  ml:
+    path: ~/Documents/Resumes/Ravitej_Hegde_ML.pdf
+    keywords: [machine learning, computer vision, opencv, pytorch, ai]
+
+# Used for "cover letter" text boxes. {company} and {title} are filled in for you.
+cover_letter: |
+  Dear {company} team,
+
+  I am applying for the {title} role. I recently finished my MCA and I build and run CVisify,
+  a live web app (Python, FastAPI, React, PostgreSQL) with real users and payments.
+  I would be glad to bring the same care to your team.
+
+  Regards,
+  Ravitej Hegde
+
+# Answer bank: when a question's label contains any of the `match` words, `answer` is used.
+# For yes/no and dropdown questions the answer picks the matching option. First match wins,
+# so put specific entries above general ones. Anything unmatched is highlighted for you.
+answers:
+  - match: ["notice period", "when can you join", "start date"]
+    answer: Immediate
+  - match: ["relocate", "relocation"]
+    answer: "Yes"
+  - match: ["work from office", "on-site", "onsite", "hybrid"]
+    answer: "Yes"
+  - match: ["sponsorship", "visa"]
+    answer: "No"
+  - match: ["authorized to work", "authorised to work", "eligible to work", "work authorization"]
+    answer: "Yes"
+  - match: ["how did you hear", "where did you hear", "source"]
+    answer: LinkedIn
+  - match: ["why do you want", "why are you interested", "why this company", "why join"]
+    answer: |
+      {company}'s product and engineering culture appeal to me, and the {title} role matches
+      what I already do every day on CVisify: building Python APIs, React screens and the
+      tests around them.
+  - match: ["salary expectation", "expected ctc", "expected salary"]
+    answer: ""                  # fill this in, or leave empty to type it each time

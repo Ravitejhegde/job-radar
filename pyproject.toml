@@ -15,6 +15,7 @@ assist = ["playwright>=1.45"]
 
 [dependency-groups]
 dev = [
+    "playwright>=1.45",
     "pytest>=8.0",
     "ruff>=0.6",
 ]

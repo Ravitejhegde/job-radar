@@ -50,10 +50,12 @@ class Profile(_Strict):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
 
-    def pick_resume(self, text: str) -> tuple[str, Path] | None:
-        """Choose the resume whose keywords appear most often in the job text."""
+    def pick_resume(self, text: str, preferred: str | None = None) -> tuple[str, Path] | None:
+        """The daily run's suggestion if you have that file, else the best keyword match."""
         if not self.resumes:
             return None
+        if preferred and preferred in self.resumes:
+            return preferred, Path(self.resumes[preferred].path).expanduser()
         low = text.lower()
         best = max(
             self.resumes.items(),
