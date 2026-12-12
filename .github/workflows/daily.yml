@@ -1,0 +1,59 @@
+name: Daily radar
+
+# Phase 1: fetch, screen, rank and store jobs; the apply queue is attached as an Excel
+# artifact. Email delivery arrives in Phase 1c. jobs.db lives on the `data` branch as one
+# force-pushed commit so the repo does not grow.
+on:
+  schedule:
+    - cron: "47 0 * * *" # 06:17 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-radar
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --no-dev
+      - name: Restore database
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git clone --quiet --depth 1 --branch data "$REPO_URL" data
+            rm -rf data/.git
+          else
+            mkdir -p data
+          fi
+      - name: Run radar
+        env:
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+        run: |
+          uv run python -m radar --config config.yaml --db data/jobs.db \
+            --excel out/apply_queue.xlsx | tee out_summary.txt
+          { echo '```'; cat out_summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apply-queue
+          path: out/apply_queue.xlsx
+          retention-days: 14
+      - name: Save database
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          cd data
+          git init --quiet -b data
+          git config user.name "job-radar-bot"
+          git config user.email "job-radar-bot@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "Radar data $(date -u +%F)"
+          git push --quiet --force "$REPO_URL" data

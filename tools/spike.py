@@ -23,12 +23,10 @@ from pathlib import Path
 import yaml
 
 from radar.config import AtsCompanies, Config, load_config
-from radar.fetch import fetch_all, make_client
+from radar.fetch import enrich_smartrecruiters, fetch_all
 from radar.main import _load_dotenv
 from radar.models import Job
 from radar.prefilter import has_fresher_signal, is_senior, location_ok, role_ok
-from radar.sources import smartrecruiters
-from radar.sources.base import SourceError
 
 STAGES = ["fetched", "location_ok", "role_ok", "not_senior", "fresher_signal", "new_today"]
 
@@ -41,33 +39,6 @@ def funnel(jobs: list[Job], cfg: Config, seen: set[str]) -> dict[str, list[Job]]
     stages["fresher_signal"] = [j for j in stages["not_senior"] if has_fresher_signal(j)]
     stages["new_today"] = [j for j in stages["fresher_signal"] if j.key not in seen]
     return stages
-
-
-async def enrich_smartrecruiters(jobs: list[Job], cfg: Config) -> list[Job]:
-    """SmartRecruiters lists have no JD; fetch details only for shortlisted jobs."""
-    targets = [
-        j
-        for j in jobs
-        if j.source == smartrecruiters.NAME
-        and location_ok(j, cfg)
-        and role_ok(j, cfg)
-        and not is_senior(j.title)
-    ]
-    if not targets:
-        return jobs
-    sem = asyncio.Semaphore(cfg.limits.concurrency)
-    async with make_client(cfg) as client:
-
-        async def one(job: Job) -> Job:
-            slug = job.url.split("/")[3]
-            async with sem:
-                try:
-                    return await smartrecruiters.fetch_details(client, slug, job)
-                except SourceError:
-                    return job
-
-        enriched = {j.key: j for j in await asyncio.gather(*(one(j) for j in targets))}
-    return [enriched.get(j.key, j) for j in jobs]
 
 
 def ensure_boards(cfg: Config, out: Path, companies_file: Path) -> Config:

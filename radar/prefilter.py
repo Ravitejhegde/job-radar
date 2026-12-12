@@ -36,12 +36,47 @@ def location_ok(job: Job, cfg: Config) -> bool:
         return True
     if cfg.locations.remote_india_ok and job.remote:
         loc = job.location_raw
-        return mentions_india(loc) or (not job.cities and not mentions_foreign(loc))
+        if mentions_india(loc):
+            return True
+        # Only a bare "Remote"/"Anywhere" counts; "Remote - San Francisco, CA" does not.
+        leftover = _GENERIC_REMOTE_RE.sub(" ", loc)
+        return not job.cities and not mentions_foreign(loc) and not re.search(r"\w", leftover)
     return False
 
 
+_GENERIC_REMOTE_RE = re.compile(
+    r"\b(remote|anywhere|work from home|wfh|global|worldwide)\b|"
+    r"[\s,;/|()\-\u2013]+",
+    re.I,
+)
+
+TECH_RE = re.compile(
+    r"\b(engineer\w*|developer|programmer|sde|swe|software|backend|back[- ]end|frontend|"
+    r"front[- ]end|full[- ]?stack|devops|sre|site reliability|data (?:engineer|analyst|scien\w*)|"
+    r"machine learning|ml|ai|qa|test(?:ing)?|automation|cloud|platform|infrastructure|security|"
+    r"web|mobile|android|ios|python|java|golang|react|node|database|it support|"
+    r"technical support|application support|analyst programmer)\b",
+    re.I,
+)
+NON_TECH_RE = re.compile(
+    r"\b(recruit\w*|talent|sales|marketing|business development|account (?:manager|executive)|"
+    r"accountant|finance|legal|counsel|hr|human resources|people partner|payroll|content writer|"
+    r"copywriter|designer|customer (?:success|support|service)|operations executive|"
+    r"procurement|admin(?:istrative)? assistant|office|teacher|tutor|faculty|nurse|driver|"
+    r"delivery (?:executive|partner)|field|telecaller|collections?)\b",
+    re.I,
+)
+
+
 def role_ok(job: Job, cfg: Config) -> bool:
-    t = job.title.lower()
-    roles = cfg.profile.target_roles
+    """IT/software roles only: a tech word (or your skill/role) in the title, no non-tech word."""
+    t = job.title
+    if NON_TECH_RE.search(t):
+        return False
+    tl = t.lower()
     skills = cfg.profile.skills.must_have + cfg.profile.skills.nice_to_have
-    return any(r in t for r in roles) or any(re.search(rf"\b{re.escape(s)}\b", t) for s in skills)
+    return bool(
+        TECH_RE.search(t)
+        or any(r in tl for r in cfg.profile.target_roles if r not in {"trainee"})
+        or any(re.search(rf"\b{re.escape(s)}\b", tl) for s in skills)
+    )

@@ -5,6 +5,7 @@ description = "Personal daily fresher-job radar: fetch, filter, rank, email."
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.27",
+    "openpyxl>=3.1.5",
     "pydantic>=2.7",
     "pyyaml>=6.0",
 ]

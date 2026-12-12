@@ -8,7 +8,9 @@ import time
 import httpx
 
 from radar.config import Board, Config
-from radar.sources import ATS_ADAPTERS, adzuna
+from radar.models import Job
+from radar.prefilter import is_senior, location_ok, role_ok
+from radar.sources import ATS_ADAPTERS, adzuna, smartrecruiters
 from radar.sources.base import SourceError, SourceResult
 
 
@@ -57,3 +59,30 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
     finally:
         if own_client:
             await client.aclose()
+
+
+async def enrich_smartrecruiters(jobs: list[Job], cfg: Config) -> list[Job]:
+    """SmartRecruiters lists have no JD; fetch details only for shortlisted jobs."""
+    targets = [
+        j
+        for j in jobs
+        if j.source == smartrecruiters.NAME
+        and location_ok(j, cfg)
+        and role_ok(j, cfg)
+        and not is_senior(j.title)
+    ]
+    if not targets:
+        return jobs
+    sem = asyncio.Semaphore(cfg.limits.concurrency)
+    async with make_client(cfg) as client:
+
+        async def one(job: Job) -> Job:
+            slug = job.url.split("/")[3]
+            async with sem:
+                try:
+                    return await smartrecruiters.fetch_details(client, slug, job)
+                except SourceError:
+                    return job
+
+        enriched = {j.key: j for j in await asyncio.gather(*(one(j) for j in targets))}
+    return [enriched.get(j.key, j) for j in jobs]
