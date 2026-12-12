@@ -28,6 +28,8 @@ class Job(BaseModel):
     posted_at: datetime | None = None
     updated_at: datetime | None = None
     employment_type: str | None = None
+    salary_min: float | None = None  # INR per year, when the source states it
+    salary_max: float | None = None
     fetched_at: datetime = Field(default_factory=utcnow)
 
     @property

@@ -95,6 +95,8 @@ def parse(data: dict[str, Any]) -> list[Job]:
                 jd_complete=False,
                 posted_at=parse_iso(item.get("created")),
                 employment_type=item.get("contract_time"),
+                salary_min=item.get("salary_min"),
+                salary_max=item.get("salary_max"),
             )
         )
     return jobs

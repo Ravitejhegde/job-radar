@@ -22,6 +22,17 @@ companies:
   smartrecruiters: []
   workable: []
 
+# Companies known for strong fresher pay rank higher. Defaults live in radar/config.py;
+# uncomment to override.
+# company_tiers:
+#   tier1: [Google, Microsoft, Atlassian, Razorpay, CRED]
+#   tier2: [Freshworks, Zoho]
+#   good_salary_inr: 800000
+
+# Map odd company spellings to one name so duplicates merge.
+# company_aliases:
+#   "Razorpay Software Private Limited": Razorpay
+
 adzuna:
   enabled: true                # needs ADZUNA_APP_ID and ADZUNA_APP_KEY in the environment
   where: [Bangalore, Hyderabad]
