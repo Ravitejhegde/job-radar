@@ -1,0 +1,27 @@
+name: Discover ATS boards
+
+# Manual run: finds which ATS each company in tools/companies.txt uses.
+# The YAML block appears in the run summary and as an artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --no-dev
+      - name: Probe ATS boards
+        run: |
+          mkdir -p out
+          uv run python -m tools.discover_ats --companies tools/companies.txt > out/discovered.yaml
+          { echo '```yaml'; cat out/discovered.yaml; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discovered-boards
+          path: out/discovered.yaml

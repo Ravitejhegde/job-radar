@@ -1,0 +1,50 @@
+name: Yield spike
+
+# Phase 0.5: count relevant fresher jobs per source once a day for about a week.
+# History lives on the `spike-data` branch as one force-pushed commit (no repo bloat).
+on:
+  schedule:
+    - cron: "17 1 * * *" # 06:47 IST; odd minute avoids the top-of-hour queue
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spike
+  cancel-in-progress: false
+
+jobs:
+  spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --no-dev
+      - name: Restore previous spike data
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          if git ls-remote --exit-code --heads origin spike-data >/dev/null; then
+            git clone --quiet --depth 1 --branch spike-data "$REPO_URL" out
+            rm -rf out/.git
+          else
+            mkdir -p out
+          fi
+      - name: Run spike
+        env:
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+        run: uv run python -m tools.spike --config config.yaml --out-dir out
+      - name: Save spike data
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          cd out
+          git init --quiet -b spike-data
+          git config user.name "job-radar-bot"
+          git config user.email "job-radar-bot@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "Spike data $(date -u +%F)"
+          git push --quiet --force "$REPO_URL" spike-data

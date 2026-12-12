@@ -1,0 +1,11 @@
+{"jobs": [
+ {"id": 4012345, "internal_job_id": 1, "title": "Software Engineer - New Grad (2025)", "updated_at": "2026-12-10T09:30:00-05:00",
+  "requisition_id": "R-1", "location": {"name": "Bengaluru, Karnataka, India"}, "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012345",
+  "metadata": null, "language": "en",
+  "content": "&lt;p&gt;We are hiring &lt;strong&gt;freshers&lt;/strong&gt; with Python &amp;amp; SQL.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;0-1 years experience&lt;/li&gt;&lt;/ul&gt;",
+  "departments": [{"id": 1, "name": "Engineering", "parent_id": null, "child_ids": []}],
+  "offices": [{"id": 2, "name": "Bangalore", "location": "Bangalore", "parent_id": null, "child_ids": []}]},
+ {"id": 4012346, "title": "Senior Staff Engineer", "updated_at": "2026-12-01T00:00:00Z",
+  "location": {"name": "Remote - US"}, "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012346", "content": "&lt;p&gt;10+ years&lt;/p&gt;",
+  "departments": [], "offices": []}
+], "meta": {"total": 2}}
