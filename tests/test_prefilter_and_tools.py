@@ -33,12 +33,19 @@ def test_location_ok():
     assert not location_ok(_job(remote=True, location_raw="Remote - US"), cfg)
     assert not location_ok(_job(remote=True, location_raw="Remote, EMEA"), cfg)
     assert location_ok(_job(remote=True, location_raw="Remote"), cfg)
+    assert not location_ok(_job(remote=True, location_raw="Hybrid - San Francisco, CA"), cfg)
+    assert location_ok(_job(remote=True, location_raw="Remote - India"), cfg)
 
 
 def test_role_ok():
     cfg = Config()
     assert role_ok(_job(title="Python Developer"), cfg)
+    assert role_ok(_job(title="Graduate Engineer Trainee"), cfg)
+    assert role_ok(_job(title="Software Engineer, New Grad"), cfg)
+    assert role_ok(_job(title="QA Automation Intern"), cfg)
     assert not role_ok(_job(title="Sales Executive"), cfg)
+    assert not role_ok(_job(title="Trainee - Recruitment Coordinator"), cfg)
+    assert not role_ok(_job(title="Customer Support Associate"), cfg)
 
 
 def test_slug_candidates():
