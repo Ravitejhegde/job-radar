@@ -149,3 +149,22 @@ def week_stats(entries: list[Entry], today: date) -> WeekStats:
         total_applied=len({canonical_url(e.url) for e in entries if e.status == "applied"}),
         open_applications=sum(1 for e in latest.values() if e.status in {"applied", "interview"}),
     )
+
+
+def weekly_counts(entries: list[Entry], today: date, weeks: int = 8) -> list[dict[str, object]]:
+    """Applied / replies / interviews per week (Monday start), oldest week first."""
+    monday = today - timedelta(days=today.weekday())
+    starts = [monday - timedelta(weeks=i) for i in range(weeks - 1, -1, -1)]
+    rows: list[dict[str, object]] = []
+    for start in starts:
+        end = start + timedelta(days=6)
+        c = Counter(e.status for e in entries if e.day and start <= e.day <= end)
+        rows.append(
+            {
+                "week": start.isoformat(),
+                "applied": c["applied"],
+                "replies": sum(c[s] for s in REPLY_STATUSES),
+                "interviews": c["interview"],
+            }
+        )
+    return rows

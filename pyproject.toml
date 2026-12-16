@@ -12,12 +12,16 @@ dependencies = [
 
 [project.optional-dependencies]
 assist = ["playwright>=1.45"]
+dashboard = [
+    "streamlit>=1.38",
+]
 
 [dependency-groups]
 dev = [
     "playwright>=1.45",
     "pytest>=8.0",
     "ruff>=0.6",
+    "streamlit>=1.38",
 ]
 
 [build-system]
