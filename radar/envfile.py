@@ -16,6 +16,9 @@ from pathlib import Path
 KEY = "OPENROUTER_API_KEY"
 ALIASES = {"OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENROUTERAPIKEY", "OPENROUTER_API",
            "OPENROUTER_APIKEY", "OPENROUTER_TOKEN", "OPENROUTER"}
+MODEL_KEY = "OPENROUTER_MODELS"
+MODEL_ALIASES = {"OPENROUTER_MODEL", "MODEL", "MODELS", "AI_MODEL", "OPENROUTER_MODEL_ID",
+                 "LLM_MODEL"}
 NAMES = (".env", ".env.txt", "env", "env.txt", ".env.env", ".env.example.txt")
 
 
@@ -56,6 +59,9 @@ def read_file(path: Path) -> EnvRead:
         if not line or line.startswith("#"):
             continue
         line = _PREFIX.sub("", line)
+        if "=" not in line and ":" in line and not line.lower().startswith("http"):
+            r.problems.append(f"Line {n} uses ':' instead of '='; read anyway.")
+            line = line.replace(":", "=", 1)
         if "=" not in line:
             if line.startswith("sk-or-"):
                 r.values.setdefault(KEY, line)
@@ -71,9 +77,12 @@ def read_file(path: Path) -> EnvRead:
             r.problems.append(f"Line {n}: spaces around '='; ignored.")
         if raw_value.strip()[:1] in "\"'":
             r.problems.append(f"Line {n}: quotes around the value; ignored.")
-        if name in ALIASES:
+        if name in ALIASES or (name != KEY and value.startswith("sk-or-")):
             r.problems.append(f"Line {n}: '{name}' should be {KEY}; used anyway.")
             name = KEY
+        if name in MODEL_ALIASES:
+            r.problems.append(f"Line {n}: '{name}' should be {MODEL_KEY}; used anyway.")
+            name = MODEL_KEY
         if value:
             r.values[name] = value
     return r

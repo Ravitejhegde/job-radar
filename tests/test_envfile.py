@@ -75,3 +75,13 @@ def test_self_test(monkeypatch):
         return httpx.Response(429, json={"error": "rate"})
 
     assert ai.self_test(_client(no_model))["step"] == "model"
+
+
+def test_model_names_and_odd_key_names(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_MODELS", raising=False)
+    (tmp_path / ".env").write_text(f"API_KEY={KEY}\nOPENROUTER_MODEL=deepseek/deepseek-chat:free\n")
+    d = envfile.diagnose(tmp_path)
+    assert d["key_found"]
+    assert ai.models()[0] == "deepseek/deepseek-chat:free" and ai.DEFAULT_MODELS[0] in ai.models()
+    (tmp_path / ".env").write_text(f"OPENROUTER_API_KEY: {KEY}\n")
+    assert envfile.diagnose(tmp_path)["key_found"]

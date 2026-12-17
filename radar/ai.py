@@ -28,8 +28,11 @@ def api_key() -> str:
 
 
 def models() -> list[str]:
+    """Your models from .env first (OPENROUTER_MODELS, comma separated), then the free defaults
+    as a fallback, so a mistyped or paid-only model never switches the AI off."""
     raw = os.environ.get("OPENROUTER_MODELS", "").strip()
-    return [m.strip() for m in raw.split(",") if m.strip()] or DEFAULT_MODELS
+    mine = [m.strip().strip('"').strip("'") for m in raw.split(",") if m.strip()]
+    return mine + [m for m in DEFAULT_MODELS if m not in mine]
 
 
 def is_configured() -> bool:
