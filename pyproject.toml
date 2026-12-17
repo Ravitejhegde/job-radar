@@ -11,6 +11,7 @@ dependencies = [
     "pypdf>=5.0",
     "fastapi>=0.115",
     "uvicorn>=0.30",
+    "tzdata>=2024.1",  # time zones on Windows
 ]
 
 [project.optional-dependencies]

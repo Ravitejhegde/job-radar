@@ -104,3 +104,14 @@ def test_weekly_counts():
         {"week": "2026-11-30", "applied": 1, "replies": 0, "interviews": 0},
         {"week": "2026-12-07", "applied": 1, "replies": 1, "interviews": 1},
     ]
+
+
+def test_dotenv_with_bom(tmp_path, monkeypatch):
+    from radar.main import _load_dotenv
+
+    monkeypatch.delenv("JR_TEST_KEY", raising=False)
+    (tmp_path / ".env").write_text("\ufeffJR_TEST_KEY=abc\n", encoding="utf-8")
+    _load_dotenv(tmp_path / ".env")
+    import os
+
+    assert os.environ["JR_TEST_KEY"] == "abc"

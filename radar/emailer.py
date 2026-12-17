@@ -7,7 +7,7 @@ import os
 import smtplib
 import ssl
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -18,7 +18,10 @@ from radar.sources.base import SourceResult
 from radar.store import StoredJob
 from radar.tracking import Entry, WeekStats, manual_only
 
-IST = ZoneInfo("Asia/Kolkata")
+try:
+    IST = ZoneInfo("Asia/Kolkata")
+except Exception:  # noqa: BLE001 - Windows without the tzdata package
+    IST = timezone(timedelta(hours=5, minutes=30), "IST")
 MAX_IN_BODY = 25
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
