@@ -160,3 +160,14 @@ export function useOnEvent(handler, deps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 }
+
+// Opens the job and tells the Job Radar extension to fill that page when it loads.
+export function ApplyLink({ url, jobId, appId, company, title, children, className }) {
+  const onClick = () => {
+    fetch('/api/apply/intent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ url, job_id: jobId || null, app_id: appId || null, company: company || '', title: title || '' }),
+    }).catch(() => {})
+  }
+  return <a className={className || 'button primary'} href={url} target="_blank" rel="noreferrer" onClick={onClick} title="Opens the job; the Job Radar extension fills the form">{children}</a>
+}

@@ -40,13 +40,13 @@ async function resumePayload(id) {
 }
 
 // Fill every frame of the tab. Returns the merged result.
-export async function autofill(tabId, { resumeId, company, title, overwrite }) {
+export async function autofill(tabId, { resumeId, company, title, overwrite, watch }) {
   const data = await api('/api/apply/fill')
   const resume = await resumePayload(resumeId)
   const runs = await chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
     func: fillPage,
-    args: [data, { resume, company, title, overwrite: !!overwrite }],
+    args: [data, { resume, company, title, overwrite: !!overwrite, watch: !!watch }],
   })
   const out = { filled: [], needs: [], skipped: [], long: [], resume: '' }
   for (const r of runs) {

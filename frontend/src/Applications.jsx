@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { CalendarCheck, Clock, Download, KanbanSquare, MessageSquareReply, Plus, Send, Table2, Trash2 } from 'lucide-react'
 import { del, get, patch, post } from './api.js'
-import { Field, Kpi, useOnEvent, usePersist } from './ui.jsx'
+import { ApplyLink, Field, Kpi, useOnEvent, usePersist } from './ui.jsx'
 
 const TONE = { saved: 'neutral', applied: 'info', assessment: 'warn', interview: 'warn', offer: 'good', rejected: 'bad', withdrawn: 'neutral', not_interested: 'neutral' }
 const BOARD = ['saved', 'applied', 'assessment', 'interview', 'offer', 'rejected']
@@ -68,7 +68,9 @@ function Detail({ id, statuses, onClose, onChanged }) {
       <h2>{a.title || 'Untitled role'}</h2>
       <p className="sub">{a.company}{a.location && ` · ${a.location}`}{a.work_mode && ` · ${a.work_mode}`}{a.source && ` · via ${a.source}`}</p>
       <div className="row">
-        <a className="button primary" href={a.url} target="_blank" rel="noreferrer">Open job</a>
+        {a.status === 'saved'
+          ? <ApplyLink url={a.url} jobId={a.job_id} appId={a.id} company={a.company} title={a.title}>Apply (autofill)</ApplyLink>
+          : <a className="button primary" href={a.url} target="_blank" rel="noreferrer">Open job</a>}
         {a.portal_url && <a className="button" href={a.portal_url} target="_blank" rel="noreferrer">Application status page</a>}
         <StatusPill s={a.status} label={a.label} />
         {a.days !== null && a.applied_on && <span className="muted small">{a.days} days since you applied</span>}

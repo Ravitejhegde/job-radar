@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { get, post } from './api.js'
-import { Badge, Chips, Field, MatchBar, TaskButton, useOnEvent, usePersist } from './ui.jsx'
+import { ApplyLink, Badge, Chips, Field, MatchBar, TaskButton, useOnEvent, usePersist } from './ui.jsx'
 
 const LEVELS = ['fresher', 'entry', 'unclear', 'intern', 'senior']
 const TIERS = [{ value: 1, label: 'Top companies' }, { value: 2, label: 'Well-known' }, { value: 0, label: 'Other' }]
@@ -186,7 +186,8 @@ function JobDrawer({ hit, ai, onClose, onMarked }) {
       <h2>{hit.title}</h2>
       <p className="sub">{hit.company} · {hit.where} · {hit.type} · {hit.level}</p>
       <div className="row">
-        <a className="button primary" href={hit.link} target="_blank" rel="noreferrer">Open job</a>
+        <ApplyLink url={hit.link} jobId={hit.id} company={hit.company} title={hit.title}>Apply (autofill)</ApplyLink>
+        <a className="button" href={hit.link} target="_blank" rel="noreferrer">Just open</a>
         <button onClick={() => mark('applied')}>Mark applied</button>
         <button onClick={() => mark('saved')}>Save for later</button>
         <button onClick={() => mark('not_interested')}>Not interested</button>

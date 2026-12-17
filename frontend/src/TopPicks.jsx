@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Flame, Megaphone, Timer } from 'lucide-react'
 import { get, post } from './api.js'
-import { Badge, MatchBar, PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
+import { ApplyLink, Badge, MatchBar, PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
 
 const KIND = { govt: 'Government', drive: 'Hiring drive', followup: 'Follow up' }
 
@@ -47,7 +47,7 @@ function MustApply({ rows, hasProfile, go, onMarked }) {
           <div className="pick-side">
             <MatchBar value={h.match} />
             <div className="row">
-              <a className="button primary" href={h.link} target="_blank" rel="noreferrer">Apply <ExternalLink size={14} /></a>
+              <ApplyLink url={h.link} jobId={h.id} company={h.company} title={h.title}>Apply <ExternalLink size={14} /></ApplyLink>
               <button onClick={() => mark(h, 'applied')}>Mark applied</button>
               <button className="ghost" title="Hide this job" onClick={() => mark(h, 'not_interested')}>Hide</button>
             </div>

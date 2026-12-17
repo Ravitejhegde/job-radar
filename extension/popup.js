@@ -1,7 +1,7 @@
 import { api, activeTab, readPage, autofill, draftLong } from './flow.js'
 
 const $ = (id) => document.getElementById(id)
-let tab, info, last
+let tab, info, last, intent
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 async function init() {
@@ -15,8 +15,9 @@ async function init() {
     info = { company: '', title: '', url: tab.url || '', text: '' }
     $('result').innerHTML = '<span class="err">This page cannot be filled (browser page or blocked site).</span>'
   }
-  $('company').value = info.company
-  $('title').value = info.title
+  intent = (await chrome.storage.session.get('intent:' + tab.id))['intent:' + tab.id]
+  $('company').value = intent?.company || info.company
+  $('title').value = intent?.title || info.title
   const list = await api('/api/resumes')
   const sel = $('resume')
   sel.innerHTML = '<option value="">No resume</option>' + list.resumes
@@ -26,6 +27,10 @@ async function init() {
     const s = await api('/api/resumes/suggest', { company: info.company, text: info.text })
     if (s.resume) { sel.value = s.resume.id; $('why').textContent = `Suggested: ${s.why}` }
   }
+  if (intent) {
+    if (intent.resume_id) sel.value = intent.resume_id
+    $('why').textContent = 'Opened from Job Radar: this page was filled by itself. Check it, then Submit.'
+  }
 }
 
 $('fill').onclick = async () => {
@@ -34,7 +39,7 @@ $('fill').onclick = async () => {
   try {
     info.company = $('company').value.trim(); info.title = $('title').value.trim()
     last = await autofill(tab.id, {
-      resumeId: $('resume').value, company: info.company, title: info.title, overwrite: $('overwrite').checked,
+      resumeId: $('resume').value, company: info.company, title: info.title, overwrite: $('overwrite').checked, watch: true,
     })
     const needs = [...new Set(last.needs)].filter(Boolean)
     $('result').innerHTML =
@@ -60,8 +65,9 @@ $('draft').onclick = async () => {
 $('applied').onclick = async () => {
   try {
     await api('/api/status', {
-      url: info.url || tab.url, company: $('company').value.trim(), title: $('title').value.trim(),
-      status: 'applied', note: $('resume').selectedOptions[0]?.text || '',
+      url: intent?.url || info.url || tab.url, company: $('company').value.trim(), title: $('title').value.trim(),
+      status: 'applied', job_id: intent?.job_id || null, resume: $('resume').value ? $('resume').selectedOptions[0]?.text : '',
+      note: 'Applied on ' + new URL(tab.url).hostname,
     })
     $('applied').textContent = 'Saved in My applications ✓'
   } catch (e) { $('applied').textContent = 'Could not save: ' + e.message.slice(0, 80) }

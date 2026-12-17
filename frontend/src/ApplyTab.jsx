@@ -114,6 +114,25 @@ function Bank({ bank, setBank }) {
   )
 }
 
+function ExtensionCard() {
+  const [x, setX] = useState(null)
+  useEffect(() => { get('/api/apply/extension').then(setX).catch(() => {}) }, [])
+  const ok = x?.last_seen && Date.now() - new Date(x.last_seen).getTime() < 7 * 86400000
+  const old = ok && x.version && x.version < '1.2.0'
+  return (
+    <section className="card">
+      <h3>How autofill works {x && (ok ? <span className={'pill ' + (old ? 'warn' : 'good')}>{old ? `Extension ${x.version}: press reload on it` : `Extension connected (${x.version || 'ok'})`}</span> : <span className="pill warn">Extension not seen yet</span>)}</h3>
+      <ol className="hint" style={{ fontSize: 13 }}>
+        <li>Fill this Apply kit once and add your resumes below. It stays on your PC.</li>
+        <li>Install the Job Radar extension in Chrome or Edge once: open <code>chrome://extensions</code>, turn on Developer mode, <b>Load unpacked</b>, choose the <code>extension</code> folder. After an update press its reload arrow.</li>
+        <li>Press <b>Apply</b> on a job in Job Radar. The page opens and fills by itself, including the next pages of multi-step forms (Workday and others).</li>
+        <li>Green outline = filled, orange = please fill yourself. Answers you type yourself are saved to the answer bank below, so they fill next time.</li>
+        <li>Consent boxes, captcha, IDs and Submit are always left to you. On other pages, click the icon or press Alt+Shift+F.</li>
+      </ol>
+    </section>
+  )
+}
+
 export default function ApplyTab() {
   const [kit, setKit] = useState(null)
   const [answers, setAnswers] = useState({})
@@ -146,15 +165,7 @@ export default function ApplyTab() {
   }
   return (
     <div className="profile">
-      <section className="card">
-        <h3>How autofill works</h3>
-        <ol className="hint" style={{ fontSize: 13 }}>
-          <li>Fill this Apply kit once and add your resumes below. It stays on your PC (data/ folder).</li>
-          <li>Install the Job Radar extension in Chrome or Edge (steps in SETUP_WINDOWS.md, folder <code>extension</code>).</li>
-          <li>Open any job application page, click the Job Radar icon (or press Alt+Shift+F), check the resume and press <b>Autofill this page</b>.</li>
-          <li>Green outline = filled, orange = please fill yourself. Consent boxes, captcha and Submit are always left to you.</li>
-        </ol>
-      </section>
+      <ExtensionCard />
       <Resumes />
       <form onSubmit={save}>
         <div className="savebar" style={{ position: 'static', marginBottom: 12 }}>

@@ -151,9 +151,19 @@ export function fillPage(data, opts) {
     }
     return tmpl(v)
   }
-  const mark = (el, color) => { try { el.style.outline = `2px solid ${color}`; el.style.outlineOffset = '1px' } catch (e) {} }
+  const mark = (el, color) => {
+    try {
+      el.style.outline = `2px solid ${color}`; el.style.outlineOffset = '1px'
+      if (color === '#1f8a4c') {
+        el.dataset.jrFilled = el.type === 'radio' || el.type === 'checkbox' ? '1'
+          : el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '1').trim() : (el.value || '1')
+      }
+    } catch (e) {}
+  }
   const isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0] || null))
 
+  window.__jrFilling = true
+  try {
   const fields = [...document.querySelectorAll('input, textarea, select')].filter(visible)
   const doneGroups = new Set()
   for (const el of fields) {
@@ -186,8 +196,11 @@ export function fillPage(data, opts) {
       if (gname) doneGroups.add(gname)
       const group = gname ? fields.filter((f) => f.type === type && f.name === el.name) : [el]
       const d = describe(el)
-      const key = keyFor(d.q, d.attrs)
-      if (key === 'NEVER') { result.skipped.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')); continue }
+      // a lone checkbox is its own question ("I agree to…", "I am willing to relocate")
+      if (group.length === 1 && ownLabel(el)) d.q = ownLabel(el)
+      const own = group.map(ownLabel).join(' ')
+      const key = never.some((r) => r.test(own)) ? 'NEVER' : keyFor(d.q, d.attrs)
+      if (key === 'NEVER') { result.skipped.push((d.q || own).slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')); continue }
       const want = (key && V[key]) || bankAnswer(d.q)
       if (!want) { if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (group.some((g) => g.checked) && !opts.overwrite) continue
@@ -231,6 +244,60 @@ export function fillPage(data, opts) {
     mark(el, '#1f8a4c')
     result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
   }
+  } finally { window.__jrFilling = false }
+  // Watch mode (opened from Job Radar): fill the next steps of multi-page forms too, and learn
+  // the answers you type yourself. Runs once per page; stops after 45 minutes.
+  if (opts.watch && !window.__jrWatching) {
+    window.__jrWatching = true
+    const started = Date.now()
+    let timer = null
+    let busy = false
+    const self = fillPage
+    const obs = new MutationObserver(() => {
+      if (busy || Date.now() - started > 45 * 60 * 1000) { if (!busy) obs.disconnect(); return }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const empty = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
+          .filter((el) => !el.dataset.jrSeen)
+        if (!empty.length) return
+        busy = true
+        try {
+          const again = self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume })
+          if (again.filled.length || again.resume) {
+            try { chrome.runtime.sendMessage({ type: 'jr-filled', n: again.filled.length }) } catch (e) {}
+          }
+          if (again.resume) result.resume = again.resume
+        } finally { busy = false }
+      }, 900)
+    })
+    obs.observe(document.body, { childList: true, subtree: true })
+    const pending = new Map()
+    let flush = null
+    const learnOne = (el) => {
+      const type = (el.type || '').toLowerCase()
+      if (['password', 'file', 'hidden', 'submit', 'button', 'search'].includes(type)) return
+      const d = describe(el)
+      if (!d.q || d.q.length < 3 || never.some((r) => r.test(d.q))) return
+      let answer = ''
+      if (type === 'radio') { if (!el.checked) return; answer = ownLabel(el) || el.value }
+      else if (type === 'checkbox') return
+      else if (el.tagName === 'SELECT') answer = el.selectedIndex > 0 ? el.options[el.selectedIndex].text : ''
+      else answer = el.value
+      answer = (answer || '').trim()
+      if (!answer || answer === el.dataset.jrFilled) return
+      pending.set(d.q, answer)
+      clearTimeout(flush)
+      flush = setTimeout(() => {
+        const items = [...pending].map(([question, a]) => ({ question, answer: a }))
+        pending.clear()
+        try { chrome.runtime.sendMessage({ type: 'jr-learn', items }) } catch (e) {}
+      }, 1500)
+    }
+    document.addEventListener('change', (e) => {
+      if (!window.__jrFilling && e.isTrusted && e.target.matches?.('input,select,textarea')) learnOne(e.target)
+    }, true)
+  }
+  for (const el of document.querySelectorAll('input, textarea, select')) el.dataset.jrSeen = '1'
   return result
 }
 

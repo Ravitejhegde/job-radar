@@ -1,20 +1,60 @@
-// Alt+Shift+F: fill the current page with the suggested resume, no popup needed.
+// 1. Alt+Shift+F fills the current page.
+// 2. A page you opened with Apply in Job Radar fills by itself when it loads, including the
+//    next steps of multi-page forms. Pages you did not open from Job Radar are never touched.
+// 3. Answers you type on such a page are saved to your answer bank (never IDs or consents).
 import { activeTab, readPage, autofill, api } from './flow.js'
+
+const VERSION = chrome.runtime.getManifest().version
+
+function badge(tabId, text, color) {
+  chrome.action.setBadgeBackgroundColor({ color, tabId })
+  chrome.action.setBadgeText({ text, tabId })
+}
+
+async function fillTab(tabId, { company, title, resumeId, watch }) {
+  let info = { company: '', title: '', text: '' }
+  try { info = await readPage(tabId) } catch (e) { /* page not readable */ }
+  company = company || info.company
+  title = title || info.title
+  if (!resumeId) {
+    const s = await api('/api/resumes/suggest', { company, text: info.text }).catch(() => ({}))
+    resumeId = s.resume?.id
+  }
+  const res = await autofill(tabId, { resumeId, company, title, overwrite: false, watch })
+  badge(tabId, String(res.filled.length), '#1f8a4c')
+  return res
+}
 
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'autofill') return
   const tab = await activeTab()
   if (!tab?.id) return
-  try {
-    const info = await readPage(tab.id)
-    const s = await api('/api/resumes/suggest', { company: info.company, text: info.text })
-    const res = await autofill(tab.id, {
-      resumeId: s.resume?.id, company: info.company, title: info.title, overwrite: false,
-    })
-    chrome.action.setBadgeBackgroundColor({ color: '#1f8a4c', tabId: tab.id })
-    chrome.action.setBadgeText({ text: String(res.filled.length), tabId: tab.id })
-  } catch (e) {
-    chrome.action.setBadgeBackgroundColor({ color: '#b42318', tabId: tab.id })
-    chrome.action.setBadgeText({ text: '!', tabId: tab.id })
+  try { await fillTab(tab.id, { watch: true }) } catch (e) { badge(tab.id, '!', '#b42318') }
+})
+
+chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+  if (change.status !== 'complete' || !/^https?:/.test(tab.url || '')) return
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(tab.url)) return
+  let found
+  try { found = await api(`/api/apply/intent?url=${encodeURIComponent(tab.url)}&version=${VERSION}`) } catch (e) { return }
+  const it = found?.intent
+  if (!it) return
+  await chrome.storage.session.set({ ['intent:' + tabId]: it })
+  // give single-page apps a moment to draw the form
+  setTimeout(() => {
+    fillTab(tabId, { company: it.company, title: it.title, resumeId: it.resume_id, watch: true })
+      .catch(() => badge(tabId, '!', '#b42318'))
+  }, 1500)
+})
+
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove('intent:' + tabId))
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  const tabId = sender.tab?.id
+  if (msg?.type === 'jr-learn' && msg.items?.length) {
+    api('/api/apply/learn', { items: msg.items })
+      .then((r) => { if (tabId && (r.added || r.updated)) badge(tabId, '+' + (r.added + r.updated), '#2f6fde') })
+      .catch(() => {})
   }
+  if (msg?.type === 'jr-filled' && tabId) badge(tabId, '✓', '#1f8a4c')
 })

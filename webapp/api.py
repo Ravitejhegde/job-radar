@@ -753,6 +753,106 @@ def fill_data() -> dict[str, Any]:
             "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured()}
 
 
+# ---- Apply from the app: the extension fills the page you open from Job Radar
+
+INTENTS: list[dict[str, Any]] = []
+EXTENSION: dict[str, Any] = {"last_seen": None, "version": ""}
+INTENT_MINUTES = 45
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    h = urlsplit(url or "").netloc.lower().split("@")[-1].split(":")[0]
+    return h[4:] if h.startswith("www.") else h
+
+
+class IntentIn(BaseModel):
+    url: str
+    job_id: int | None = None
+    app_id: int | None = None
+    company: str = ""
+    title: str = ""
+
+
+@app.post("/api/apply/intent")
+def apply_intent(body: IntentIn) -> dict[str, Any]:
+    """You pressed Apply in Job Radar: the extension fills that page when it opens."""
+    now = datetime.now(UTC)
+    INTENTS[:] = [i for i in INTENTS if (now - i["created"]).total_seconds() < INTENT_MINUTES * 60]
+    resume = None
+    with contextlib.suppress(Exception):
+        details = _job_details(body.job_id, body.company)
+        sug = kit_mod.suggest_resume(body.company, details.get("jd", ""), Paths.data)
+        resume = (sug.get("resume") or {}).get("id")
+    INTENTS.append({"url": body.url, "hosts": {_host(body.url)}, "created": now,
+                    "claimed": False, "job_id": body.job_id, "app_id": body.app_id,
+                    "company": body.company, "title": body.title, "resume_id": resume})
+    seen = EXTENSION["last_seen"]
+    ok = bool(seen and (now - seen).total_seconds() < 7 * 86400)
+    return {"ok": True, "extension": ok}
+
+
+@app.get("/api/apply/intent")
+def find_intent(url: str, version: str = "") -> dict[str, Any]:
+    """Asked by the extension when a page finishes loading. Only local, never sent out."""
+    now = datetime.now(UTC)
+    EXTENSION.update(last_seen=now, version=version or EXTENSION["version"])
+    h = _host(url)
+    live = [i for i in INTENTS if (now - i["created"]).total_seconds() < INTENT_MINUTES * 60]
+    hit = next((i for i in reversed(live) if h in i["hosts"]), None)
+    if hit is None:  # first page after a redirect (job board -> company careers site)
+        hit = next((i for i in reversed(live) if not i["claimed"]
+                    and (now - i["created"]).total_seconds() < 180), None)
+        if hit:
+            hit["hosts"].add(h)
+    if hit is None:
+        return {"intent": None}
+    hit["claimed"] = True
+    return {"intent": {k: hit[k] for k in ("url", "job_id", "app_id", "company", "title",
+                                           "resume_id")}}
+
+
+@app.get("/api/apply/extension")
+def extension_state() -> dict[str, Any]:
+    seen = EXTENSION["last_seen"]
+    return {"last_seen": seen.isoformat() if seen else None, "version": EXTENSION["version"]}
+
+
+class LearnItem(BaseModel):
+    question: str
+    answer: str
+
+
+class LearnIn(BaseModel):
+    items: list[LearnItem]
+
+
+@app.post("/api/apply/learn")
+def learn(body: LearnIn) -> dict[str, Any]:
+    """Answers you typed or corrected on a form, saved so next time they fill by themselves."""
+    k = kit_mod.load_kit(Paths.data)
+    never = [re.compile(p, re.I) for p in kit_mod.NEVER]
+    added = updated = 0
+    for it in body.items[:40]:
+        q = " ".join(it.question.lower().replace("*", " ").split())[:160]
+        a = it.answer.strip()[:2000]
+        if len(q) < 3 or not a or any(n.search(q) for n in never):
+            continue
+        if re.fullmatch(r"[\d\s+()-]{8,}", a) or re.search(r"\b\d{4}\s?\d{4}\s?\d{4}\b", a):
+            continue  # looks like an ID or card number: never stored
+        old = next((b for b in k.bank if q in [m.lower() for m in b.match]), None)
+        if old:
+            if old.answer != a:
+                old.answer, updated = a, updated + 1
+        else:
+            k.bank.append(kit_mod.BankItem(match=[q], answer=a))
+            added += 1
+    if added or updated:
+        kit_mod.save_kit(k, Paths.data)
+    return {"added": added, "updated": updated}
+
+
 class DraftIn(BaseModel):
     questions: list[str]
     company: str = ""
