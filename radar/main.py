@@ -81,11 +81,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--companies", default="tools/companies.txt")
     parser.add_argument("--status", help="status.csv path (default: tracking.status_file)")
     parser.add_argument("--no-email", action="store_true", help="skip sending the email")
+    parser.add_argument(
+        "--profile",
+        default="data/my_profile.json",
+        help="your career profile from the dashboard; skills, roles and cities come from it",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     _load_dotenv()
     cfg = load_config(args.config)
+    from radar.me import apply_to_config, load_profile
+
+    me = load_profile(args.profile)
+    if me:
+        cfg = apply_to_config(cfg, me)
+        print(f"Using your profile ({args.profile}): {len(me.career.skills.all())} skills, "
+              f"roles {', '.join(me.career.target_roles[:4]) or '-'}")
     if not args.dry_run and not cfg.companies.count():
         # No boards in config.yaml: discover once and cache next to the database.
         from tools.spike import ensure_boards

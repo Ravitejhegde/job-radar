@@ -1,0 +1,31 @@
+# Government recruitment pages Job Radar checks (python -m radar.govt, or the dashboard button).
+# kind: rss for a feed, page for a normal web page (links that look like notifications are read).
+# Addresses move often. If a site shows FAILED or 0 links in the dashboard, open the site,
+# find its "Recruitment" / "Careers" / "Notifications" page, and paste that address here.
+# Add any official site you like; set enabled: false to pause one.
+sources:
+  # Central commissions
+  - {name: UPSC, url: "https://www.upsc.gov.in/recruitment/recruitment-advertisement", org_type: Central}
+  - {name: SSC, url: "https://ssc.gov.in/", org_type: Central}
+  - {name: Employment News, url: "https://employmentnews.gov.in/", org_type: Central}
+  # Karnataka
+  - {name: KPSC, url: "https://kpsc.kar.nic.in/", org_type: State, state: Karnataka}
+  - {name: KEA, url: "https://cetonline.karnataka.gov.in/kea/", org_type: State, state: Karnataka}
+  # Telangana
+  - {name: TGPSC, url: "https://www.tspsc.gov.in/", org_type: State, state: Telangana}
+  # IT and research
+  - {name: NIELIT, url: "https://www.nielit.gov.in/", org_type: Research}
+  - {name: C-DAC, url: "https://www.cdac.in/index.aspx?id=current_jobs", org_type: Research}
+  - {name: ISRO, url: "https://www.isro.gov.in/Careers.html", org_type: Research}
+  - {name: DRDO, url: "https://www.drdo.gov.in/", org_type: Research}
+  - {name: IISc, url: "https://iisc.ac.in/careers/", org_type: Research, state: Karnataka}
+  # PSUs
+  - {name: BEL, url: "https://bel-india.in/", org_type: PSU}
+  - {name: HAL, url: "https://hal-india.co.in/", org_type: PSU}
+  - {name: BEML, url: "https://www.bemlindia.in/", org_type: PSU}
+  - {name: ECIL, url: "https://www.ecil.co.in/", org_type: PSU, state: Telangana}
+  # Banks and finance
+  - {name: IBPS, url: "https://www.ibps.in/", org_type: Bank}
+  - {name: SBI, url: "https://sbi.co.in/web/careers/current-openings", org_type: Bank}
+  - {name: RBI, url: "https://opportunities.rbi.org.in/", org_type: Bank}
+  - {name: NABARD, url: "https://www.nabard.org/careers-notices.aspx", org_type: Bank}

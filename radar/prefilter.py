@@ -31,6 +31,11 @@ def has_fresher_signal(job: Job) -> bool:
 
 
 def location_ok(job: Job, cfg: Config) -> bool:
+    # "Remote - Japan" stays out even when the company lists a Bengaluru office.
+    if job.location_raw and mentions_foreign(job.location_raw) and not mentions_india(
+        job.location_raw
+    ):
+        return False
     wanted = set(cfg.locations.preferred_cities) | set(cfg.locations.other_ok_cities)
     if wanted.intersection(job.cities):
         return True
@@ -68,9 +73,23 @@ NON_TECH_RE = re.compile(
 )
 
 
+# Placeholder postings companies leave on their boards ("Test Employee", "Test Jerin", "Dummy").
+JUNK_TITLE_RE = re.compile(
+    r"^\s*(test|testing|dummy|sample|demo)\b(?!\s*(engineer|automation|analyst|lead|architect|"
+    r"manager|developer|specialist))|\bdo not apply\b|\bplaceholder\b|\bignore\b",
+    re.I,
+)
+
+
+def is_junk_title(title: str) -> bool:
+    return bool(JUNK_TITLE_RE.search(title or ""))
+
+
 def role_ok(job: Job, cfg: Config) -> bool:
     """IT/software roles only: a tech word (or your skill/role) in the title, no non-tech word."""
     t = job.title
+    if is_junk_title(t):
+        return False
     if NON_TECH_RE.search(t):
         return False
     tl = t.lower()

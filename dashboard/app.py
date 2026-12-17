@@ -2,8 +2,9 @@
 
     uv run --extra dashboard streamlit run dashboard/app.py
 
-Three tabs: the open apply queue, your applications (change a status in one click) and your
-weekly numbers. It reads jobs.db and writes only status.csv, like the apply assistant.
+Tabs: My profile (questions -> AI -> data/my_profile.json), Private jobs (search with filters,
+ranked by your profile), Government jobs (every notification you are eligible for), the apply
+queue, your applications and weekly numbers.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ if str(ROOT) not in sys.path:
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
+from dashboard.views import govt_tab, private_tab, profile_tab  # noqa: E402
 from radar.main import split_tracked  # noqa: E402
 from radar.report import location_text  # noqa: E402
 from radar.store import Store  # noqa: E402
@@ -37,6 +39,7 @@ st.set_page_config(page_title="Job Radar", layout="wide")
 with st.sidebar:
     st.header("Job Radar")
     db_path = Path(st.text_input("jobs.db", "data/jobs.db"))
+    govt_db = Path(st.text_input("govt.db", "data/govt.db"))
     status_path = Path(st.text_input("status.csv", "status.csv"))
     days = st.slider("Jobs first seen in the last N days", 1, 60, 7)
     if st.button("Download latest jobs.db"):
@@ -59,7 +62,20 @@ entries = read_entries(status_path)
 latest = read_status(status_path)
 today = date.today()
 
-tab_queue, tab_apps, tab_numbers = st.tabs(["Apply queue", "My applications", "Numbers"])
+(tab_me, tab_private, tab_govt, tab_queue, tab_apps, tab_numbers) = st.tabs(
+    ["1. My profile", "2. Private jobs", "3. Government jobs", "Apply queue",
+     "My applications", "Numbers"]
+)
+
+with tab_me:
+    profile_tab()
+
+with tab_private:
+    private_tab(db_path)
+
+with tab_govt:
+    govt_tab(govt_db)
+
 
 with tab_queue:
     if not db_path.exists():
