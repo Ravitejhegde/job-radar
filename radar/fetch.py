@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 
 import httpx
@@ -11,7 +12,7 @@ from radar import quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
-from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters, telegram
+from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters, telegram, workday
 from radar.sources.base import SourceError, SourceResult
 
 
@@ -65,7 +66,21 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
             for source in ATS_ADAPTERS
             for board in getattr(cfg.companies, source)
         ]
-        results = list(await asyncio.gather(*tasks))
+        # Blogs and Telegram first: their Workday links teach the right career-site names.
+        early: list[SourceResult] = []
+        if cfg.blogs.enabled and cfg.blogs.feeds:
+            try:
+                early.extend(await blogs.fetch_all(client, cfg.blogs.feeds))
+            except Exception as exc:  # noqa: BLE001
+                early.append(SourceResult(blogs.NAME, "all", error=f"unexpected {exc}"))
+        if cfg.telegram.enabled and cfg.telegram.channels:
+            try:
+                early.extend(await telegram.fetch_all(client, cfg.telegram.channels))
+            except Exception as exc:  # noqa: BLE001
+                early.append(SourceResult(telegram.NAME, "all", error=f"unexpected {exc}"))
+        with contextlib.suppress(Exception):
+            workday.learn_from_links([j.apply_url or j.url for r in early for j in r.jobs])
+        results = list(await asyncio.gather(*tasks)) + early
         for mod, sub in ((adzuna, cfg.adzuna), (jsearch, cfg.jsearch)):
             if not sub.enabled or not _has_key(mod):
                 continue  # optional source that needs a sign-up: off without its key
@@ -80,16 +95,6 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 got = [SourceResult(mod.NAME, "all", error=f"unexpected {exc}")]
             quota.spend(mod.NAME, sum(r.calls for r in got))
             results.extend(got)
-        if cfg.blogs.enabled and cfg.blogs.feeds:
-            try:
-                results.extend(await blogs.fetch_all(client, cfg.blogs.feeds))
-            except Exception as exc:  # noqa: BLE001
-                results.append(SourceResult(blogs.NAME, "all", error=f"unexpected {exc}"))
-        if cfg.telegram.enabled and cfg.telegram.channels:
-            try:
-                results.extend(await telegram.fetch_all(client, cfg.telegram.channels))
-            except Exception as exc:  # noqa: BLE001
-                results.append(SourceResult(telegram.NAME, "all", error=f"unexpected {exc}"))
         if cfg.brave.enabled and brave.api_key():
             left = quota.remaining(brave.NAME, cfg.brave.max_calls_per_day)
             if left <= 0:

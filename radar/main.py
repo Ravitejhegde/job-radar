@@ -123,7 +123,9 @@ def main(argv: list[str] | None = None) -> int:
         if r.source == "smartrecruiters" and r.jobs:
             r.jobs = asyncio.run(enrich_smartrecruiters(r.jobs, cfg))
 
-    if cfg.alerts.enabled:
+    import os
+
+    if cfg.alerts.enabled and os.environ.get("GMAIL_APP_PASSWORD", "").strip():
         results.extend(
             gmail_alerts.fetch_alerts(
                 cfg.alerts.days, cfg.alerts.max_messages_per_site, cfg.alerts.folder

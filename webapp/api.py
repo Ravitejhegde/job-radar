@@ -619,8 +619,12 @@ def sources_check() -> dict[str, Any]:
              "smartrecruiters": "SmartRecruiters", "workable": "Workable", "amazon": "Amazon",
              "brave": "Brave search", "jsearch": "JSearch", "adzuna": "Adzuna",
              "gmail_alerts": "Gmail alerts"}
-    out = [{"source": r[0], "name": names.get(r[0], r[0]), "places": r[1], "fetched": r[2] or 0,
-            "new": r[3] or 0, "failed": r[4] or 0, "error": (r[5] or "")[:160]} for r in rows]
+    out = []
+    for r in rows:
+        off = "not set" in (r[5] or "") and not (r[2] or 0)
+        out.append({"source": r[0], "name": names.get(r[0], r[0]), "places": r[1],
+                    "fetched": r[2] or 0, "new": r[3] or 0, "failed": 0 if off else (r[4] or 0),
+                    "error": "off (needs a sign-up, not used)" if off else (r[5] or "")[:160]})
     return {"run": started, "rows": out}
 
 

@@ -153,3 +153,33 @@ def test_foreign_and_non_it_jobs_are_out():
             _sj(4, "Python Developer", "Freshers welcome.", cities=(), loc="India")]
     got = {h.job.id for h in today.build(jobs, cities=["bengaluru"], now=NOW)}
     assert got == {3, 4}
+
+
+def test_workday_site_name_is_found_and_learnt(tmp_path, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from radar.sources import workday
+
+    monkeypatch.setenv("JOBRADAR_HOME", str(tmp_path))
+    hits = []
+
+    def handler(req):
+        hits.append(req.url.path)
+        if req.url.path == "/wday/cxs/cisco/External/jobs":
+            return httpx.Response(200, json={"jobPostings": []})
+        return httpx.Response(422, json={"error": "bad site"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await workday.fetch(c, "cisco.wd5/cisco/WrongSite", retries=0)
+
+    assert asyncio.run(run()) == []
+    assert workday._load_sites()["cisco.wd5/cisco"] == "External"
+    hits.clear()
+    asyncio.run(run())
+    assert hits == ["/wday/cxs/cisco/External/jobs"]  # remembered: one call
+    assert workday.learn_from_links(
+        ["https://acme.wd3.myworkdayjobs.com/en-US/Acme_Jobs/job/Bengaluru/SE_R1"]) == 1
+    assert workday._load_sites()["acme.wd3/acme"] == "Acme_Jobs"
