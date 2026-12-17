@@ -1,7 +1,37 @@
 # Job Radar on Windows / ವಿಂಡೋಸ್‌ನಲ್ಲಿ Job Radar
 
-Version 4: a web app in your browser (React frontend + Python API) plus a Chrome/Edge extension
-that autofills job application forms. No Streamlit and no Node.js needed.
+Version 5: desktop icon (no commands), AI status page, and an Apply kit that answers about 130
+kinds of application-form questions.
+
+## ಕನ್ನಡ: ಈ zip ಅನ್ನು ಹೇಗೆ ಹಾಕುವುದು (ಒಮ್ಮೆ ಮಾತ್ರ)
+
+1. ಹಳೆಯ Job Radar ವಿಂಡೋ ತೆರೆದಿದ್ದರೆ ಅದನ್ನು ಮುಚ್ಚಿ.
+2. zip ಮೇಲೆ ರೈಟ್-ಕ್ಲಿಕ್ ಮಾಡಿ → **Extract All** → `C:\Users\<ನಿಮ್ಮ ಹೆಸರು>\job-radar-v5` ಗೆ ಬಿಚ್ಚಿ.
+   ಒಳಗೆ `job-radar` ಎಂಬ ಫೋಲ್ಡರ್ ಇರುತ್ತದೆ. ಅದೇ ಆಪ್ ಫೋಲ್ಡರ್.
+3. ಹಳೆಯ ಆಪ್ ಫೋಲ್ಡರ್‌ನಿಂದ (ಉದಾ: `Downloads\job-radar-v4\job-radar`) ಈ ಮೂರನ್ನು ಹೊಸ `job-radar`
+   ಫೋಲ್ಡರ್‌ಗೆ ನಕಲಿಸಿ: `.env`, `status.csv`, `data` ಫೋಲ್ಡರ್ (ಕೇಳಿದರೆ Replace ಒತ್ತಿ).
+4. ಹೊಸ `job-radar` ಫೋಲ್ಡರ್‌ನಲ್ಲಿ **`Setup Job Radar (run once).bat`** ಮೇಲೆ ಡಬಲ್-ಕ್ಲಿಕ್ ಮಾಡಿ.
+   ಇದು `uv sync` ಮಾಡುತ್ತದೆ, ಡೆಸ್ಕ್‌ಟಾಪ್ ಮತ್ತು Start menu ನಲ್ಲಿ **Job Radar** ಐಕಾನ್ ಮಾಡುತ್ತದೆ, ಮತ್ತು AI key
+   ಸಿಕ್ಕಿದೆಯೇ ಎಂದು ತೋರಿಸುತ್ತದೆ. Windows "protected your PC" ಎಂದು ತೋರಿಸಿದರೆ: **More info → Run anyway**.
+5. ಇನ್ನು ಮುಂದೆ: ಡೆಸ್ಕ್‌ಟಾಪ್‌ನಲ್ಲಿರುವ **Job Radar** ಐಕಾನ್ ಮೇಲೆ ಡಬಲ್-ಕ್ಲಿಕ್ ಮಾಡಿದರೆ ಸಾಕು. ಬ್ರೌಸರ್ ತಾನಾಗಿ
+   ತೆರೆಯುತ್ತದೆ. ಟಾಸ್ಕ್‌ಬಾರ್‌ನಲ್ಲಿ ಒಂದು ಸಣ್ಣ ಕಪ್ಪು ವಿಂಡೋ ಇರುತ್ತದೆ: ಅದನ್ನು ಮುಚ್ಚಿದರೆ ಆಪ್ ನಿಲ್ಲುತ್ತದೆ.
+6. Chrome extension ಅನ್ನು ಹೊಸ ಫೋಲ್ಡರ್‌ನಿಂದ ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ: `chrome://extensions` → ಹಳೆಯ Job Radar
+   Autofill **Remove** → **Load unpacked** → ಹೊಸ `job-radar\extension` ಫೋಲ್ಡರ್.
+7. **AI off ಇದ್ದರೆ:** ಆಪ್‌ನಲ್ಲಿ **AI off** ಬಟನ್ (ಅಥವಾ **Settings** ಟ್ಯಾಬ್) ಒತ್ತಿ. ಅದು ಯಾವ ಫೈಲ್ ಓದಿದೆ, key
+   ಸಿಕ್ಕಿದೆಯೇ, ಏನು ತಪ್ಪಿದೆ ಎಂದು ತೋರಿಸುತ್ತದೆ. **Test AI now** ಒತ್ತಿ ಪರೀಕ್ಷಿಸಿ.
+8. **4. Apply kit** ನಲ್ಲಿ ಹೊಸ ವಿಭಾಗಗಳು ಇವೆ: Screening questions (Yes/No) ಮತ್ತು Long answers (Why us,
+   strengths, 5 years ...). ಒಮ್ಮೆ ತುಂಬಿ Save ಒತ್ತಿ. ಖಾಲಿ ಬಿಟ್ಟ ದೊಡ್ಡ ಪ್ರಶ್ನೆಗಳಿಗೆ AI ಕರಡು ಬರೆಯುತ್ತದೆ.
+
+## English: install this zip (once)
+
+1. Close the old Job Radar window. 2. Extract the zip (right-click → Extract All).
+3. Copy `.env`, `status.csv` and the `data` folder from your old `job-radar` folder into the new one.
+4. Double-click **`Setup Job Radar (run once).bat`** in the new folder. It runs `uv sync`, creates a
+   **Job Radar** icon on the Desktop and in the Start menu, and checks the AI key.
+5. From now on just double-click the **Job Radar** icon. Closing its small window stops the app.
+6. Re-load the extension from the new `extension` folder.
+7. AI off? Click **AI off** (or the **Settings** tab): it shows the file it read, whether the key was
+   found, what is wrong, and has a **Test AI now** button. Editing `.env` needs no restart.
 
 ## v4: ಹೊಸದು ಏನು (What's new)
 

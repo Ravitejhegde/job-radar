@@ -4,6 +4,7 @@ import ProfileTab from './ProfileTab.jsx'
 import PrivateTab from './PrivateTab.jsx'
 import GovtTab from './GovtTab.jsx'
 import ApplyTab from './ApplyTab.jsx'
+import SetupTab from './SetupTab.jsx'
 import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   ['apply', '4. Apply kit'],
   ['apps', 'My applications'],
   ['numbers', 'Numbers'],
+  ['setup', 'Settings'],
 ]
 
 export default function App() {
@@ -43,10 +45,13 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <span className={'ai ' + (meta.ai ? 'on' : 'off')}>
+        <button className={'ai ' + (meta.ai ? 'on' : 'off')} title="AI settings" onClick={() => setTab('setup')}>
           AI {meta.ai ? 'on' : 'off'}
-        </span>
+        </button>
       </header>
+      {!meta.ai && tab !== 'setup' && (
+        <p className="banner">AI is off. <button className="link" onClick={() => setTab('setup')}>See why and fix it</button></p>
+      )}
       <main>
         {tab === 'profile' && <ProfileTab meta={meta} onSaved={refresh} />}
         {tab === 'private' && <PrivateTab meta={meta} goProfile={() => setTab('profile')} />}
@@ -54,6 +59,7 @@ export default function App() {
         {tab === 'apply' && <ApplyTab />}
         {tab === 'apps' && <ApplicationsTab meta={meta} />}
         {tab === 'numbers' && <NumbersTab />}
+        {tab === 'setup' && <SetupTab onChanged={refresh} />}
       </main>
     </div>
   )

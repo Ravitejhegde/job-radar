@@ -1,0 +1,238 @@
+"""More questions seen on real application forms, and the label rules that find them.
+
+Collected from Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday, iCIMS,
+SuccessFactors, Taleo, Naukri / LinkedIn Easy Apply screening questions and Indian company
+portals (TCS, Infosys, Wipro, Accenture, Capgemini, Cognizant style forms).
+
+`FIRST_RULES` are checked before the basic rules (they are more specific), `LATE_RULES` after.
+Long answers can use {company} and {title}; the extension fills those in.
+"""
+
+from __future__ import annotations
+
+from radar.me import Question
+
+S_ID, S_CONTACT, S_EDU, S_WORK, S_PREF, S_LEGAL, S_OTHER, S_LONG, S_SCREEN = (
+    "Identity", "Contact and address", "Education", "Work and pay", "Availability and location",
+    "Eligibility and diversity", "Other common questions", "Long answers (essay questions)",
+    "Screening questions (Yes / No)",
+)
+YN = ("Yes", "No")
+NY = ("No", "Yes")
+
+EXTRA_QUESTIONS: tuple[Question, ...] = (
+    # identity
+    Question("salutation", "Title (Mr / Ms)", "select", ("", "Mr", "Ms", "Mrs", "Mx", "Dr"),
+             section=S_ID),
+    Question("mother_name", "Mother's name", section=S_ID),
+    Question("category", "Category (Indian forms)", "select",
+             ("", "General", "OBC", "SC", "ST", "EWS", "Prefer not to say"), section=S_ID),
+    Question("blood_group", "Blood group", section=S_ID),
+    # contact
+    Question("address2", "Address line 2", section=S_CONTACT),
+    Question("district", "District", section=S_CONTACT),
+    Question("permanent_address", "Permanent address (if different)", "textarea",
+             section=S_CONTACT),
+    Question("alt_email", "Alternate email", section=S_CONTACT),
+    # education
+    Question("highest_qualification", "Highest qualification", section=S_EDU,
+             help="e.g. Master of Computer Applications (MCA)"),
+    Question("pg_start_year", "PG start year", section=S_EDU),
+    Question("ug_specialization", "UG specialisation", section=S_EDU),
+    Question("ug_university", "UG university", section=S_EDU),
+    Question("ug_start_year", "UG start year", section=S_EDU),
+    Question("twelfth_board", "12th / PUC board", section=S_EDU, help="e.g. Karnataka PUE"),
+    Question("twelfth_school", "12th / PUC college name", section=S_EDU),
+    Question("twelfth_stream", "12th stream", section=S_EDU, help="e.g. Science (PCMB)"),
+    Question("tenth_board", "10th / SSLC board", section=S_EDU, help="e.g. KSEEB"),
+    Question("tenth_school", "10th school name", section=S_EDU),
+    Question("education_mode", "Mode of study", "select",
+             ("Full time", "Part time", "Distance"), section=S_EDU),
+    Question("certifications", "Certifications", "textarea", section=S_EDU),
+    Question("cgpa_scale", "CGPA out of", section=S_EDU, help="e.g. 10"),
+    # work
+    Question("internship", "Internships (company, role, months)", "textarea", section=S_WORK),
+    Question("projects_line", "Projects (one or two lines)", "textarea", section=S_WORK),
+    Question("employment_type", "Employment type wanted", "select",
+             ("Full-time", "Internship", "Contract", "Any"), section=S_WORK),
+    Question("offers_in_hand", "Offers in hand", section=S_WORK, help="e.g. No"),
+    Question("ctc_negotiable", "Is expected CTC negotiable?", "select", YN, section=S_WORK),
+    Question("reason_change", "Reason for job change / looking", "textarea", section=S_WORK,
+             help="Fresher: Looking for my first full-time role"),
+    Question("gap_reason", "Reason for gap (if any)", "textarea", section=S_WORK),
+    Question("last_working_day", "Last working day", section=S_WORK),
+    Question("currency", "Salary currency", section=S_WORK, help="INR"),
+    # availability
+    Question("join_immediately", "Can you join immediately?", "select", YN, section=S_PREF),
+    Question("interview_available", "Available for interviews (days/times)", section=S_PREF,
+             help="e.g. Any weekday"),
+    Question("own_laptop", "Have your own laptop?", "select", YN, section=S_PREF),
+    Question("internet_ok", "Have reliable internet?", "select", YN, section=S_PREF),
+    Question("weekend_ok", "OK to work weekends if needed?", "select", YN, section=S_PREF),
+    Question("contract_ok", "OK with a contract role?", "select", NY, section=S_PREF),
+    Question("internship_ok", "OK with an internship?", "select", NY, section=S_PREF),
+    Question("remote_ok", "OK with remote work?", "select", YN, section=S_PREF),
+    Question("commute_ok", "Can you commute to the office location?", "select", YN,
+             section=S_PREF),
+    # eligibility / screening
+    Question("age_18", "18 years or older?", "select", YN, section=S_SCREEN),
+    Question("bg_check_ok", "OK with a background check?", "select", YN, section=S_SCREEN),
+    Question("drug_test_ok", "OK with a drug test?", "select", YN, section=S_SCREEN),
+    Question("applied_before", "Applied here in the last 6 months?", "select", NY,
+             section=S_SCREEN),
+    Question("interviewed_before", "Interviewed here before?", "select", NY, section=S_SCREEN),
+    Question("non_compete", "Bound by a non-compete?", "select", NY, section=S_SCREEN),
+    Question("govt_employee", "Government employee / relative of one?", "select", NY,
+             section=S_SCREEN),
+    Question("degree_completed", "Degree completed (all semesters passed)?", "select", YN,
+             section=S_SCREEN),
+    Question("min_marks_60", "60% or above throughout (10th, 12th, degree)?", "select", YN,
+             section=S_SCREEN),
+    Question("english_level", "English proficiency", "select",
+             ("Fluent", "Professional", "Native", "Intermediate"), section=S_SCREEN),
+    Question("comfortable_skill", "Comfortable with the listed skills / tech stack?", "select",
+             ("", "Yes", "No"), section=S_SCREEN, help="Default answer for 'Do you have experience with X?'"),
+    Question("race", "Race / ethnicity (US forms)", "select",
+             ("", "Asian", "Decline to self-identify"), section=S_LEGAL),
+    Question("hispanic", "Hispanic or Latino (US forms)", "select",
+             ("", "No", "Decline to self-identify"), section=S_LEGAL),
+    Question("orientation", "Sexual orientation (some forms)", "select",
+             ("", "Prefer not to say"), section=S_LEGAL),
+    # long answers
+    Question("why_company", "Why do you want to join {company}?", "textarea", section=S_LONG,
+             help="Use {company} and {title}. Empty = AI drafts it on the page."),
+    Question("why_role", "Why are you interested in this role?", "textarea", section=S_LONG),
+    Question("why_hire", "Why should we hire you?", "textarea", section=S_LONG),
+    Question("strengths", "Your strengths", "textarea", section=S_LONG),
+    Question("weakness", "Your weakness (and how you work on it)", "textarea", section=S_LONG),
+    Question("achievement", "Your biggest achievement", "textarea", section=S_LONG),
+    Question("challenge", "A challenging project or problem you solved", "textarea",
+             section=S_LONG),
+    Question("teamwork", "A teamwork example", "textarea", section=S_LONG),
+    Question("leadership", "A leadership example", "textarea", section=S_LONG),
+    Question("conflict", "How you handled a disagreement", "textarea", section=S_LONG),
+    Question("learning", "Something you learned recently / how you learn", "textarea",
+             section=S_LONG),
+    Question("career_goals", "Career goals (where in 3-5 years)", "textarea", section=S_LONG),
+    Question("additional_info", "Anything else you want us to know", "textarea",
+             section=S_LONG),
+)
+
+FIRST_RULES: list[dict[str, object]] = [
+    # long answers first: their labels contain words like "company", "role", "project"
+    {"key": "why_company", "match": [r"why (do you want to|would you like to|are you interested"
+                                     r" in) (join|work)", r"why .*(company|us|organi[sz]ation)\??$",
+                                     r"what (attracts|excites|interests) you about (us|our|the"
+                                     r" company)", r"why (join|choose) "]},
+    {"key": "why_role", "match": [r"why .*(this|the) (role|position|job)",
+                                  r"interest(ed)? in this (role|position)", r"motivat"]},
+    {"key": "why_hire", "match": [r"why should we (hire|select|choose)",
+                                  r"what makes you (a )?(good|great|right|best) (fit|candidate)",
+                                  r"why are you (a )?(good|great|right) fit"]},
+    {"key": "weakness", "match": [r"weakness", r"area(s)? (of|for) improvement"]},
+    {"key": "strengths", "match": [r"strength"]},
+    {"key": "achievement", "match": [r"achievement", r"accomplishment", r"proud of"]},
+    {"key": "challenge", "match": [r"challeng", r"difficult (problem|situation|project)",
+                                   r"(complex|hardest) (problem|project|bug)"]},
+    {"key": "teamwork", "match": [r"team\s*work", r"work(ed)? (in|with|as part of) a team"]},
+    {"key": "leadership", "match": [r"leadership", r"(time|example) .*you led", r"took initiative"]},
+    {"key": "conflict", "match": [r"conflict", r"disagree"]},
+    {"key": "learning", "match": [r"learn(ed|t)? (recently|something new)", r"how do you learn",
+                                  r"new (technology|skill) .*learn"]},
+    {"key": "career_goals", "match": [r"career (goal|aspiration|plan|objective)",
+                                      r"(5|five|3|three) years", r"long[- ]term goal"]},
+    {"key": "additional_info", "match": [r"anything else", r"additional (information|info|"
+                                         r"comments)", r"other information"]},
+    {"key": "gap_reason", "match": [r"(reason|explain|explanation)\w*.*\bgap",
+                                    r"gap.*(reason|explain)"]},
+    {"key": "reason_change", "match": [r"reason for (job )?(change|leaving|looking|switch)",
+                                       r"why (are you|do you want to) (leave|leaving|change)"]},
+    {"key": "permanent_address", "match": [r"permanent\s*address"]},
+    {"key": "address2", "match": [r"address\s*(line)?\s*2", r"apartment|suite|unit|landmark"]},
+    {"key": "alt_email", "match": [r"alternat\w*\s*e-?mail", r"secondary\s*e-?mail"]},
+    {"key": "mother_name", "match": [r"mother'?s?\s*name"]},
+    {"key": "salutation", "match": [r"^\s*(title|salutation|prefix)\s*\*?\s*$"]},
+    {"key": "highest_qualification", "match": [r"highest\s*(degree|qualification|education)",
+                                               r"education\s*level", r"level of education"]},
+    {"key": "twelfth_board", "match": [r"(12th|xii|hsc|puc|intermediate|higher secondary).*"
+                                       r"board"]},
+    {"key": "twelfth_school", "match": [r"(12th|xii|hsc|puc|intermediate|higher secondary).*"
+                                        r"(school|college|institut)"]},
+    {"key": "twelfth_stream", "match": [r"(12th|xii|hsc|puc).*stream", r"^\s*stream"]},
+    {"key": "twelfth_year", "match": [r"(12th|xii|hsc|puc|intermediate|higher secondary).*"
+                                      r"(year|passing)"]},
+    {"key": "tenth_board", "match": [r"(10th|\bx\b|ssc|sslc|matric).*board"]},
+    {"key": "tenth_school", "match": [r"(10th|\bx\b|ssc|sslc|matric).*(school|institut)"]},
+    {"key": "tenth_year", "match": [r"(10th|\bx\b|ssc|sslc|matric).*(year|passing)"]},
+    {"key": "ug_degree", "match": [r"(under\s*graduat\w*|\bug\b|bachelor'?s?)\s*(degree|"
+                                   r"qualification|course)?\s*\*?\s*$"]},
+    {"key": "ug_specialization", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*"
+                                           r"(specia|branch|major|stream)"]},
+    {"key": "ug_university", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*universit"]},
+    {"key": "ug_college", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*(college|institut)"]},
+    {"key": "ug_start_year", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*(start|from)\s*"
+                                       r"(year|date)"]},
+    {"key": "ug_year", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*(year|passing)"]},
+    {"key": "ug_score", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*(cgpa|gpa|percent|"
+                                  r"marks|score|grade)"]},
+    {"key": "pg_start_year", "match": [r"(start|from|joining)\s*(year|date).*(pg|post|master)",
+                                       r"(pg|post\s*graduat\w*|master).*(start|from)\s*(year|"
+                                       r"date)"]},
+    {"key": "education_mode", "match": [r"(mode|type) of (study|education|course)",
+                                        r"full[- ]time.*(degree|course|education)"]},
+    {"key": "cgpa_scale", "match": [r"(cgpa|gpa)\s*(scale|out of)"]},
+    {"key": "certifications", "match": [r"certificat"]},
+    {"key": "internship", "match": [r"internship\s*(experience|details)?\s*\*?\s*$",
+                                    r"(describe|list).*internship"],
+     "avoid": [r"(ok|open|willing|interested|consider)"]},
+    {"key": "projects_line", "match": [r"^\s*(academic\s*|key\s*)?projects?\s*\*?\s*$",
+                                       r"(describe|list).*project"]},
+    {"key": "offers_in_hand", "match": [r"offers?\s*in\s*hand", r"other offers?",
+                                        r"pending offers?"]},
+    {"key": "ctc_negotiable", "match": [r"negotiab"]},
+    {"key": "last_working_day", "match": [r"last\s*working\s*day", r"\blwd\b"]},
+    {"key": "currency", "match": [r"currency"]},
+    {"key": "join_immediately", "match": [r"join immediately", r"immediate join",
+                                          r"immediately available"]},
+    {"key": "interview_available", "match": [r"availab\w* for (an )?interview",
+                                             r"interview (availability|slot)"]},
+    {"key": "own_laptop", "match": [r"(own|personal)\s*(laptop|computer|pc)"]},
+    {"key": "internet_ok", "match": [r"internet|broadband"]},
+    {"key": "weekend_ok", "match": [r"weekend"]},
+    {"key": "contract_ok", "match": [r"contract(ual)?\s*(role|position|basis|job)",
+                                     r"(ok|open|willing).*contract"]},
+    {"key": "internship_ok", "match": [r"(ok|open|willing|interested).*internship"]},
+    {"key": "remote_ok", "match": [r"(ok|open|willing|comfortable).*remote",
+                                   r"remote.*(ok|comfortable)"]},
+    {"key": "commute_ok", "match": [r"commut", r"reliable transport"]},
+    {"key": "age_18", "match": [r"18 (years|yrs)", r"at least 18", r"legal age"]},
+    {"key": "bg_check_ok", "match": [r"background (check|verification|screen)"]},
+    {"key": "drug_test_ok", "match": [r"drug"]},
+    {"key": "applied_before", "match": [r"applied .*(before|previously|last \d+ months)",
+                                        r"(previously|ever) applied"]},
+    {"key": "interviewed_before", "match": [r"interviewed .*(before|previously)",
+                                            r"(previously|ever) interviewed"]},
+    {"key": "non_compete", "match": [r"non[- ]?compete|non[- ]?solicit|restrictive covenant"]},
+    {"key": "govt_employee", "match": [r"government (employee|official)",
+                                       r"public (official|servant)"]},
+    {"key": "degree_completed", "match": [r"(completed|pursuing|final year).*(degree|graduat)",
+                                          r"degree.*(completed|awarded)"]},
+    {"key": "min_marks_60", "match": [r"60\s*%|60 percent|throughout (your )?academics"]},
+    {"key": "english_level", "match": [r"english\s*(proficiency|level|fluency)",
+                                       r"proficien\w* in english"]},
+    {"key": "race", "match": [r"\brace\b", r"ethnicit"]},
+    {"key": "hispanic", "match": [r"hispanic|latino"]},
+    {"key": "orientation", "match": [r"sexual orientation|lgbt"]},
+    {"key": "category", "match": [r"^\s*(caste\s*)?category\s*\*?\s*$", r"caste",
+                                  r"reservation category"]},
+    {"key": "blood_group", "match": [r"blood\s*group"]},
+    {"key": "district", "match": [r"district"]},
+]
+
+LATE_RULES: list[dict[str, object]] = [
+    {"key": "employment_type", "match": [r"employment\s*type", r"type of (employment|job)"]},
+    # "Do you have experience with Python?" / "Are you comfortable with X?" style screening
+    {"key": "comfortable_skill", "match": [r"(do you have|have you) (worked|experience|hands-on)",
+                                           r"(are you )?(comfortable|familiar|proficient) (with|in)",
+                                           r"knowledge of"]},
+]

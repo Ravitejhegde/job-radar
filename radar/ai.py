@@ -103,3 +103,45 @@ def chat_json(
         if own:
             client.close()
     raise AIUnavailable("; ".join(errors) or "no models configured")
+
+
+KEY_URL = "https://openrouter.ai/api/v1/key"
+
+
+def self_test(client: httpx.Client | None = None) -> dict[str, Any]:
+    """Is the key valid, how many free requests are left, and does a model answer?"""
+    own = client is None
+    client = client or httpx.Client(timeout=40)
+    out: dict[str, Any] = {"ok": False}
+    try:
+        try:
+            r = client.get(KEY_URL, headers={"Authorization": f"Bearer {api_key()}"})
+        except httpx.HTTPError as exc:
+            return {**out, "step": "network",
+                    "message": f"Cannot reach openrouter.ai ({type(exc).__name__}). Check the "
+                               "internet, VPN or firewall."}
+        if r.status_code == 401:
+            return {**out, "step": "key", "message": "OpenRouter says this key is wrong or was "
+                    "deleted. Create a new key at openrouter.ai → Keys and paste it in .env."}
+        if r.status_code >= 400:
+            return {**out, "step": "key", "message": f"OpenRouter key check failed: HTTP "
+                    f"{r.status_code}"}
+        info = (r.json() or {}).get("data", {}) or {}
+        free = info.get("free_model_daily_requests") or {}
+        out["key"] = {"label": info.get("label", ""), "free_tier": info.get("is_free_tier"),
+                      "limit_remaining": info.get("limit_remaining"),
+                      "free_left_today": free.get("remaining"), "free_limit": free.get("limit")}
+        try:
+            data = chat_json("Reply with JSON only.", 'Return {"ok": true}.',
+                             {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+                             name="ping", client=client)
+        except AIUnavailable as exc:
+            return {**out, "step": "model", "message": "The key works, but no model answered: "
+                    f"{str(exc)[:300]}. Free models can be busy; try again in a minute or set "
+                    "OPENROUTER_MODELS in .env."}
+        out.update(ok=bool(data.get("ok", True)), step="done",
+                   message="AI works. Key accepted and a model answered.")
+        return out
+    finally:
+        if own:
+            client.close()

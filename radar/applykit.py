@@ -18,6 +18,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from radar import formbank
 from radar.me import CareerProfile, Question
 from radar.normalize import norm_company
 
@@ -109,6 +110,10 @@ APPLY_QUESTIONS: tuple[Question, ...] = (
     Question("languages_known", "Languages known", section=S_OTHER),
     Question("hobbies", "Hobbies / interests", section=S_OTHER),
 )
+SECTION_ORDER = (S_ID, S_CONTACT, S_EDU, S_WORK, S_PREF, formbank.S_SCREEN, S_LEGAL, S_OTHER,
+                 formbank.S_LONG)
+APPLY_QUESTIONS = tuple(sorted(APPLY_QUESTIONS + formbank.EXTRA_QUESTIONS,
+                               key=lambda q: SECTION_ORDER.index(q.section)))
 
 # Canonical key -> label patterns. Most specific first. `avoid` stops a wrong match
 # (e.g. "company email" for email is fine, but "referrer email" is not your email).
@@ -204,6 +209,8 @@ RULES: list[dict[str, object]] = [
                                       r"why .*(join|this role|us)", r"motivation"]},
 ]
 
+RULES = formbank.FIRST_RULES + RULES + formbank.LATE_RULES
+
 # Labels the extension never fills or ticks, so you read them yourself.
 NEVER = [r"i (agree|accept|consent|certify|confirm|acknowledge)", r"terms", r"privacy",
          r"declar", r"signature", r"captcha", r"password", r"\bssn\b|aadhaar|\bpan\b|bank|ifsc",
@@ -294,12 +301,21 @@ def prefill(profile: CareerProfile | None) -> dict[str, str]:
         "sponsorship": "No", "preferred_locations": ", ".join(pref.cities),
         "bond_ok": "Yes" if pref.bond_ok.startswith("Yes") else "No",
         "languages_known": ", ".join(e.languages), "source": "LinkedIn",
+        "highest_qualification": e.degree, "currency": "INR", "cgpa_scale": "10",
+        "offers_in_hand": "No", "join_immediately": "Yes" if car.years_experience < 1 else "",
+        "employment_type": "Full-time", "english_level": "Professional",
+        "projects_line": "; ".join(p.name for p in car.projects[:4]),
+        "category": e.category if a.get("category") else "",
+        "reason_change": "Looking for my first full-time role" if car.years_experience < 1
+        else "",
     }.items() if v not in (None, "")}
 
 
 def values(kit: ApplyKit, profile: CareerProfile | None) -> dict[str, str]:
     """Final key -> value map the extension fills: your Apply kit, then profile suggestions."""
-    out = prefill(profile)
+    out = {q.id: q.options[0] for q in APPLY_QUESTIONS
+           if q.kind == "select" and q.options and q.options[0]}  # what the form shows
+    out.update(prefill(profile))
     out.update({k: v for k, v in kit.answers.items() if str(v).strip()})
     first, last = out.get("first_name", ""), out.get("last_name", "")
     out.setdefault("full_name", " ".join(x for x in (first, out.get("middle_name", ""), last)
@@ -308,6 +324,8 @@ def values(kit: ApplyKit, profile: CareerProfile | None) -> dict[str, str]:
         out.setdefault("dob", profile.eligibility.dob)
     if kit.cover_letter:
         out.setdefault("cover_letter", kit.cover_letter)
+    if not out.get("highest_qualification") and out.get("pg_degree"):
+        out["highest_qualification"] = out["pg_degree"]
     out["phone_full"] = f"{out.get('phone_code', '+91')} {out.get('phone', '')}".strip()
     return out
 

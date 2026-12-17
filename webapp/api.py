@@ -22,10 +22,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from radar import ai
+from radar import ai, envfile
 from radar import applykit as kit_mod
 from radar.govt import all_notices, check, connect, source_checks
-from radar.main import _load_dotenv, split_tracked
+from radar.main import split_tracked
 from radar.me import (
     CITY_OPTIONS,
     JOB_TYPES,
@@ -77,7 +77,7 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome|moz)-extension:
 
 
 def _env() -> None:
-    _load_dotenv(Paths.root / ".env")
+    envfile.load(Paths.root)
 
 
 # ---------------------------------------------------------------- background tasks
@@ -510,6 +510,25 @@ def remember(body: RememberIn) -> dict[str, Any]:
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- AI setup check
+
+
+@app.get("/api/ai/status")
+def ai_status() -> dict[str, Any]:
+    d = envfile.diagnose(Paths.root)
+    d["models"] = ai.models()
+    return d
+
+
+@app.post("/api/ai/test")
+def ai_test() -> dict[str, Any]:
+    """Check the key with OpenRouter, then make one tiny call. Uses one free request."""
+    d = envfile.diagnose(Paths.root)
+    if not d["key_found"]:
+        return {"ok": False, "step": "key", "message": "No key found. " + " ".join(d["problems"])}
+    return ai.self_test()
+
+
 # ---------------------------------------------------------------- frontend
 
 
@@ -519,6 +538,11 @@ def index() -> FileResponse:
     if not page.exists():
         raise HTTPException(500, "Frontend not built: run `npm run build` in frontend/")
     return FileResponse(page)
+
+
+@app.get("/favicon.png", include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(STATIC / "favicon.png")
 
 
 if (STATIC / "assets").exists():

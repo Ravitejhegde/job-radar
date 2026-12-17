@@ -27,15 +27,14 @@ log = logging.getLogger("radar")
 
 
 def _load_dotenv(path: Path = Path(".env")) -> None:
-    """Minimal .env loader so local runs need no extra dependency."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8-sig").splitlines():  # Notepad may add a BOM
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    """Load .env (forgiving about Windows mistakes; see radar/envfile.py)."""
+    from radar import envfile
+
+    if path.is_file():
+        for k, v in envfile.read_file(path).values.items():
+            os.environ[k] = v
+    else:
+        envfile.load(path.parent)
 
 
 def process(

@@ -149,8 +149,7 @@ export function fillPage(data, opts) {
       if (ml >= 13) return V.phone_full || v
       return ml && ml < 10 ? digits.slice(-ml) : digits.slice(-10)
     }
-    if (key === 'cover_letter' || key === 'summary') return tmpl(v)
-    return v
+    return tmpl(v)
   }
   const mark = (el, color) => { try { el.style.outline = `2px solid ${color}`; el.style.outlineOffset = '1px' } catch (e) {} }
   const isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0] || null))
@@ -189,7 +188,7 @@ export function fillPage(data, opts) {
       const d = describe(el)
       const key = keyFor(d.q, d.attrs)
       if (key === 'NEVER') { result.skipped.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')); continue }
-      const want = key ? V[key] : bankAnswer(d.q)
+      const want = (key && V[key]) || bankAnswer(d.q)
       if (!want) { if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (group.some((g) => g.checked) && !opts.overwrite) continue
       if (type === 'radio' || group.length > 1) {
@@ -211,7 +210,7 @@ export function fillPage(data, opts) {
     const d = describe(el)
     const key = keyFor(d.q, d.attrs)
     if (key === 'NEVER') { result.skipped.push(d.q.slice(0, 80)); continue }
-    let want = key ? V[key] : bankAnswer(d.q)
+    let want = (key && V[key]) || bankAnswer(d.q)
     const current = el.tagName === 'SELECT' ? (el.selectedIndex > 0 ? el.value : '') : el.value
     if (current && !opts.overwrite) continue
     if (!want) {

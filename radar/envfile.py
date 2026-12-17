@@ -1,0 +1,128 @@
+"""Read your .env file the forgiving way, and explain what is wrong when the AI key is not found.
+
+Handles the usual Windows mistakes: the file saved as `.env.txt`, Notepad's BOM, PowerShell's
+UTF-16 (`echo ... > .env`), quotes, spaces around `=`, `set` / `$env:` / `export` prefixes, a
+lowercase or slightly wrong key name, and the .env sitting one folder up.
+The key itself is never printed: only a masked hint like `sk-or-v1-…a1b2`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+KEY = "OPENROUTER_API_KEY"
+ALIASES = {"OPENROUTER_KEY", "OPEN_ROUTER_API_KEY", "OPENROUTERAPIKEY", "OPENROUTER_API",
+           "OPENROUTER_APIKEY", "OPENROUTER_TOKEN", "OPENROUTER"}
+NAMES = (".env", ".env.txt", "env", "env.txt", ".env.env", ".env.example.txt")
+
+
+@dataclass
+class EnvRead:
+    path: Path | None = None
+    encoding: str = ""
+    values: dict[str, str] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+
+def candidates(root: Path) -> list[Path]:
+    out = [root / n for n in NAMES]
+    out += [root.parent / ".env", root.parent / ".env.txt"]  # zip unpacked one level too deep
+    return out
+
+
+def _decode(raw: bytes) -> tuple[str, str]:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or (len(raw) > 3 and raw[1:2] == b"\x00"):
+        return raw.decode("utf-16"), "UTF-16 (PowerShell 'echo > .env' makes this)"
+    try:
+        enc = "UTF-8 with BOM (Notepad)" if raw.startswith(b"\xef\xbb\xbf") else "UTF-8"
+        return raw.decode("utf-8-sig"), enc
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace"), "Windows-1252"
+
+
+_PREFIX = re.compile(r"^\s*(export\s+|set\s+|\$env:)", re.I)
+
+
+def read_file(path: Path) -> EnvRead:
+    r = EnvRead(path=path)
+    text, r.encoding = _decode(path.read_bytes())
+    if r.encoding.startswith("UTF-16"):
+        r.problems.append("The file is saved as UTF-16; it was read anyway.")
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = _PREFIX.sub("", line)
+        if "=" not in line:
+            if line.startswith("sk-or-"):
+                r.values.setdefault(KEY, line)
+                r.problems.append(f"Line {n} is only the key; it should be {KEY}=your-key.")
+            continue
+        name, _, value = line.partition("=")
+        raw_name, raw_value = name, value
+        name = name.strip().strip('"').upper().replace("-", "_").replace(" ", "_")
+        value = value.strip().rstrip(";").strip().strip('"').strip("'").strip()
+        if name != raw_name.strip():
+            r.problems.append(f"Line {n}: name written as '{raw_name.strip()}'; read as {name}.")
+        if raw_value != raw_value.strip() or raw_name != raw_name.rstrip():
+            r.problems.append(f"Line {n}: spaces around '='; ignored.")
+        if raw_value.strip()[:1] in "\"'":
+            r.problems.append(f"Line {n}: quotes around the value; ignored.")
+        if name in ALIASES:
+            r.problems.append(f"Line {n}: '{name}' should be {KEY}; used anyway.")
+            name = KEY
+        if value:
+            r.values[name] = value
+    return r
+
+
+def load(root: Path, override: bool = True) -> EnvRead:
+    """Read the first .env-like file found and put its values in os.environ.
+
+    override=True lets an edited .env take effect without restarting the app.
+    """
+    for p in candidates(root):
+        if p.is_file():
+            r = read_file(p)
+            for k, v in r.values.items():
+                if override or not os.environ.get(k):
+                    os.environ[k] = v
+            if p.name != ".env":
+                r.problems.append(f"Using '{p.name}' in {p.parent}. Rename it to '.env' "
+                                  "inside the job-radar folder.")
+            return r
+    return EnvRead(problems=[f"No .env file in {root}."])
+
+
+def mask(key: str) -> str:
+    return f"{key[:9]}…{key[-4:]}" if len(key) > 16 else "(too short)"
+
+
+def diagnose(root: Path) -> dict[str, object]:
+    before = os.environ.get(KEY, "")
+    r = load(root)
+    key = os.environ.get(KEY, "").strip()
+    problems = list(r.problems)
+    if key and not key.startswith("sk-or-"):
+        problems.append("The key does not start with 'sk-or-'. Copy it again from "
+                        "openrouter.ai → Keys.")
+    if key and re.search(r"\s", key):
+        problems.append("The key contains a space or line break.")
+    if not key:
+        problems.append(f"No {KEY} line found. Add one line: {KEY}=sk-or-v1-...")
+    hidden = [p for p in candidates(root) if p.is_file() and p != r.path]
+    return {
+        "root": str(root),
+        "file": str(r.path) if r.path else "",
+        "encoding": r.encoding,
+        "checked": [{"path": str(p), "exists": p.is_file()} for p in candidates(root)],
+        "other_files": [str(p) for p in hidden],
+        "names": sorted(r.values),
+        "key_found": bool(key),
+        "key_hint": mask(key) if key else "",
+        "from_windows_env": bool(before) and not r.values.get(KEY),
+        "problems": problems,
+    }
