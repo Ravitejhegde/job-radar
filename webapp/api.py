@@ -6,6 +6,7 @@ outside calls are the job sources and, if you set a key, OpenRouter.
 
 from __future__ import annotations
 
+import mimetypes
 import os
 import subprocess
 import sys
@@ -51,6 +52,11 @@ from radar.tracking import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Windows can map .css/.js to text/plain in the registry; browsers then ignore the styles.
+for _type, _ext in (("text/css", ".css"), ("text/javascript", ".js"), ("image/png", ".png"),
+                    ("image/svg+xml", ".svg"), ("application/json", ".json")):
+    mimetypes.add_type(_type, _ext)
 STATIC = Path(__file__).resolve().parent / "static"
 
 

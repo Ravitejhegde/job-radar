@@ -116,3 +116,19 @@ def test_dotenv_with_bom(tmp_path, monkeypatch):
     import os
 
     assert os.environ["JR_TEST_KEY"] == "abc"
+
+
+def test_static_types_even_if_windows_registry_is_wrong(client):
+    import mimetypes
+
+    mimetypes.add_type("text/plain", ".css")  # what a broken registry does
+    from importlib import reload
+
+    reload(api)
+    from fastapi.testclient import TestClient
+
+    c = TestClient(api.app)
+    css = next((api.STATIC / "assets").glob("*.css")).name
+    js = next((api.STATIC / "assets").glob("*.js")).name
+    assert c.get(f"/assets/{css}").headers["content-type"].startswith("text/css")
+    assert "javascript" in c.get(f"/assets/{js}").headers["content-type"]
