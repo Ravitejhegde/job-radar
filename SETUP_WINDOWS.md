@@ -180,6 +180,14 @@ The plan behind all this is in `docs/official-sources-plan.md`.
   (ತೆರೆದು, ಉತ್ತರ ಟೈಪ್ ಮಾಡಿ, ಸರಿಯಾದ ಆಯ್ಕೆ ಒತ್ತುತ್ತದೆ). Expected salary ಗೆ Apply kit ನ "Expected CTC" ಬೇಕು.
 - ಅಪ್‌ಡೇಟ್ ನಂತರ `chrome://extensions` ನಲ್ಲಿ reload ಬಾಣ ಒತ್ತಿ.
 
+## v6.10: ಎಲ್ಲಾ IT ಉದ್ಯೋಗಗಳು (All IT jobs) ಮತ್ತು 24 ಗಂಟೆ ಎಣಿಕೆ ಸರಿಪಡಿಕೆ
+
+- ಹೊಸ ಪುಟ **All IT jobs** (ಎಡಗಡೆ Find ವಿಭಾಗದಲ್ಲಿ): ನಿಮ್ಮ profile ಗೆ ಸೀಮಿತವಲ್ಲ. ಭಾರತದ ಎಲ್ಲಾ IT ಪಾತ್ರಗಳು (Software, Data, QA, DevOps, Networking, SAP/ERP, Embedded, Business analyst, UX ಇತ್ಯಾದಿ), ಎಲ್ಲಾ ಹಂತಗಳು (intern ರಿಂದ senior).
+- ಮೇಲ್ಭಾಗದಲ್ಲಿ **Most relevant / Newest first** ಬಟನ್: ಸಂಬಂಧ ಅಥವಾ ಹೊಸತನದ ಕ್ರಮದಲ್ಲಿ ಪಟ್ಟಿ. Private jobs ಪುಟದಲ್ಲೂ ಇದೇ ಬಟನ್ ಇದೆ.
+- ಫಿಲ್ಟರ್‌ಗಳು: posted within (24h, 48h, 3 days, 7 days...), role area, city, level, job type, work mode, company tier, source, hide companies.
+- ಸರಿಪಡಿಕೆ: Dashboard ಹಿಂದೆ "ಕಳೆದ 24 ಗಂಟೆಯಲ್ಲಿ ಆಪ್ ಕಂಡುಕೊಂಡ ಎಲ್ಲಾ ಉದ್ಯೋಗಗಳನ್ನು" ಎಣಿಸುತ್ತಿತ್ತು (ಎಲ್ಲಾ ನಗರ, ಎಲ್ಲಾ ಪಾತ್ರ, ಹಳೆಯ posting ಸೇರಿ). Private jobs ಪುಟ posting ದಿನಾಂಕ ಮತ್ತು ನಿಮ್ಮ profile ಫಿಲ್ಟರ್ ಬಳಸುತ್ತದೆ. ಈಗ ಎರಡೂ ಒಂದೇ ಲೆಕ್ಕ: **New for you (24h)** ಒತ್ತಿದರೆ Private jobs 24 ಗಂಟೆ ಫಿಲ್ಟರ್‌ನೊಂದಿಗೆ ತೆರೆಯುತ್ತದೆ ಮತ್ತು ಅದೇ ಸಂಖ್ಯೆ ಕಾಣುತ್ತದೆ. **All IT jobs (24h)** ಒತ್ತಿದರೆ ಹೊಸ ಪುಟ ತೆರೆಯುತ್ತದೆ.
+- ಸೂಚನೆ: New for you (24h) ಒತ್ತಿದಾಗ Private jobs ಫಿಲ್ಟರ್‌ಗಳು profile ನ default ಗೆ ಮರಳುತ್ತವೆ. ನೀವು ಉಳಿಸಿದ presets ಹಾಗೆಯೇ ಇರುತ್ತವೆ.
+
 ## v6.9: ಇನ್ನಷ್ಟು ಬುದ್ಧಿವಂತ ಕಲಿಕೆ (Smarter learning)
 
 - Extension 1.4.0 ನೀವು **ಟೈಪ್ ಮಾಡಿದ**, **ತಿದ್ದಿದ** (ಆ ಸೈಟ್‌ಗೆ ಮಾತ್ರ) ಮತ್ತು **dropdown ನಲ್ಲಿ ಆರಿಸಿದ** ಉತ್ತರಗಳನ್ನು ಕಲಿಯುತ್ತದೆ.

@@ -68,6 +68,51 @@ def family_of(job: StoredJob) -> list[str]:
     return [f for f, ws in FAMILY_WORDS.items() if any(w in t for w in ws)]
 
 
+# Every IT role, not only the families in your profile. Used by the "All IT jobs" page.
+IT_EXTRA_FAMILIES = {
+    "Software engineering": ["software", "sde", "developer", "programmer", "swe", "coder",
+                             "application engineer", "member of technical staff", "mts"],
+    "Embedded and hardware": ["embedded", "firmware", "vlsi", "asic", "fpga", "rtl",
+                              "verification engineer", "hardware engineer"],
+    "Networking": ["network engineer", "network admin", "noc", "ccna"],
+    "Database": ["dba", "database", "sql developer"],
+    "ERP and CRM": ["sap", "salesforce", "servicenow", "oracle apps", "dynamics", "workday",
+                    "erp", "crm", "functional consultant", "technical consultant"],
+    "Business and product": ["business analyst", "product manager", "product analyst",
+                             "technical program manager", "scrum master", "project engineer"],
+    "Design (UI/UX)": ["ux", "ui/ux", "product designer", "interaction designer"],
+    "Technical writing": ["technical writer", "documentation engineer"],
+}
+_IT_TITLE = re.compile(
+    r"\b(engineer|engineering|developer|software|sde|swe|programmer|data|analyst|devops|"
+    r"cloud|sre|qa|test(ing|er)?|sdet|automation|security|cyber|ml|ai|machine learning|"
+    r"frontend|front[- ]end|backend|back[- ]end|full[- ]?stack|web|mobile|android|ios|"
+    r"architect|it|tech(nical)?|technology|system(s)? (admin|administrator|engineer)|"
+    r"database|dba|network|support engineer|application|java|python|\.net|react|node|"
+    r"salesforce|sap|servicenow|embedded|firmware|vlsi|ux|product)\b", re.I)
+_NOT_IT = re.compile(
+    r"\b(sales (executive|manager|representative)|account executive|recruiter|talent acquisition|"
+    r"hr |human resources|accountant|finance (manager|analyst)|legal|counsel|nurse|"
+    r"driver|delivery (executive|associate|partner)|warehouse|chef|marketing manager|"
+    r"customer service|call cent(er|re)|telecaller|mechanical|civil engineer|electrical engineer|"
+    r"chemical|pharma|medical|teacher|faculty)\b", re.I)
+
+
+def it_families_of(job: StoredJob) -> list[str]:
+    """Role areas for any IT job: your profile's families plus the wider IT list."""
+    t = f" {job.title.lower()} "
+    fams = family_of(job)
+    fams += [f for f, ws in IT_EXTRA_FAMILIES.items() if f not in fams
+             and any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t) for w in ws)]
+    return fams
+
+
+def is_it_job(job: StoredJob) -> bool:
+    if _NOT_IT.search(job.title) and not family_of(job):
+        return False
+    return bool(it_families_of(job)) or bool(_IT_TITLE.search(job.title))
+
+
 def skill_hits(job: StoredJob, skills: list[str]) -> list[str]:
     text = f" {job.title} {job.description} ".lower()
     hits = []
@@ -100,6 +145,8 @@ class Filters:
     verdicts: list[str] = field(default_factory=lambda: ["apply", "maybe"])
     min_score: int = 0
     min_match: int = 0  # % of your skills found in the job text
+    it_only: bool = False  # keep only IT jobs (All IT jobs page)
+    sort: str = "relevance"  # relevance | freshness
 
 
 @dataclass
@@ -190,7 +237,11 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
         lvl = level_of(j)
         if f.levels and lvl not in f.levels:
             continue
-        fam = family_of(j)
+        if f.it_only and not is_it_job(j):
+            continue
+        fam = it_families_of(j) if f.it_only else family_of(j)
+        if f.it_only and not fam:
+            fam = ["Other IT"]
         if f.families and not set(fam) & set(f.families):
             continue
         jt = job_type_of(j)
@@ -222,7 +273,11 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
         if pct < f.min_match:
             continue
         out.append(Hit(j, lvl, jt, wm, fam, matched, pct))
-    out.sort(key=lambda h: (h.match_pct + h.job.score, h.job.score), reverse=True)
+    if f.sort == "freshness":
+        far = datetime(1970, 1, 1, tzinfo=UTC)
+        out.sort(key=lambda h: (_when(h.job) or far, h.match_pct + h.job.score), reverse=True)
+    else:
+        out.sort(key=lambda h: (h.match_pct + h.job.score, h.job.score), reverse=True)
     return out
 
 

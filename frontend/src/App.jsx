@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BarChart3, Briefcase, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
+  BarChart3, Briefcase, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
   Settings, Sun, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
 import ProfileTab from './ProfileTab.jsx'
 import PrivateTab from './PrivateTab.jsx'
+import ItJobs from './ItJobs.jsx'
 import GovtTab from './GovtTab.jsx'
 import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
@@ -19,6 +20,7 @@ const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Find' },
   { id: 'picks', label: 'Top picks', icon: Flame, group: 'Find' },
   { id: 'jobs', label: 'Private jobs', icon: Briefcase, group: 'Find' },
+  { id: 'it', label: 'All IT jobs', icon: Cpu, group: 'Find' },
   { id: 'govt', label: 'Government jobs', icon: Landmark, group: 'Find' },
   { id: 'apps', label: 'Applications', icon: ClipboardList, group: 'Apply' },
   { id: 'applykit', label: 'Apply kit & resumes', icon: FileText, group: 'Apply' },
@@ -131,6 +133,7 @@ export default function App() {
           {page === 'dashboard' && <Dashboard go={go} meta={meta} />}
           {page === 'picks' && <TopPicks go={go} />}
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
+          {page === 'it' && <><PageHeader title="All IT jobs" sub="Every IT role in India, any level. Not limited by your profile" /><ItJobs meta={meta} /></>}
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
           {page === 'apps' && <><PageHeader title="Applications" sub="Every job you applied to, with its full history" /><Applications /></>}
           {page === 'applykit' && <><PageHeader title="Apply kit & resumes" sub="Answers the autofill extension uses" /><ApplyTab /></>}

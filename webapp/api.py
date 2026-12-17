@@ -48,6 +48,7 @@ from radar.me import (
 )
 from radar.report import location_text
 from radar.search import (
+    IT_EXTRA_FAMILIES,
     Filters,
     ai_fit,
     batch_years,
@@ -430,6 +431,7 @@ class SearchIn(BaseModel):
     batch_year: str = ""
     offset: int = 0
     limit: int = 100
+    sort: str = "relevance"  # relevance | freshness
 
 
 def _job_row(j: StoredJob) -> dict[str, Any]:
@@ -458,6 +460,7 @@ def private_search(body: SearchIn) -> dict[str, Any]:
         exclude_companies=body.exclude_companies, exclude_title_words=base.exclude_title_words,
         verdicts=body.verdicts, min_score=body.min_score, min_match=body.min_match,
         sources=body.sources, hide_btech_only=body.hide_btech_only, batch_year=body.batch_year,
+        sort=body.sort,
     )
     with Store(Paths.jobs_db) as store:
         # posted dates can be older than when we first saw a job: look a bit further back
@@ -474,6 +477,78 @@ def private_search(body: SearchIn) -> dict[str, Any]:
              "families": h.families, "matched": h.matched, "match": h.match_pct,
              "degree": degree_note(h.job), "batches": batch_years(h.job),
              "strong": h.match_pct >= 20 or h.job.score >= 60}
+            for h in page
+        ],
+    }
+
+
+# ---------------------------------------------------------------- all IT jobs
+
+
+class ItSearchIn(BaseModel):
+    """Every IT job in India, any role or level. Your profile only adds a skill match."""
+    cities: list[str] = []
+    include_remote: bool = True
+    levels: list[str] = []
+    families: list[str] = []
+    job_types: list[str] = []
+    work_modes: list[str] = []
+    tiers: list[int] = []
+    hours: int = 168
+    keyword: str = ""
+    sources: list[str] = []
+    exclude_companies: list[str] = []
+    show_tracked: bool = True
+    sort: str = "relevance"  # relevance | freshness
+    offset: int = 0
+    limit: int = 100
+
+
+IT_FAMILY_OPTIONS = [*ROLE_FAMILIES, *[f for f in IT_EXTRA_FAMILIES if f not in ROLE_FAMILIES],
+                     "Other IT"]
+
+
+@app.get("/api/it/options")
+def it_options() -> dict[str, Any]:
+    return {"families": IT_FAMILY_OPTIONS, "has_profile": Paths.profile.exists()}
+
+
+@app.post("/api/it/search")
+def it_search(body: ItSearchIn) -> dict[str, Any]:
+    if not Paths.jobs_db.exists():
+        return {"total": 0, "total_hits": 0, "hits": [], "sources": [],
+                "note": "No jobs yet. Press 'Find new jobs now'."}
+    skills: list[str] = []
+    if Paths.profile.exists():
+        try:
+            skills = load_profile(Paths.profile).career.skills.all()[:30]
+        except Exception:  # noqa: BLE001 - a broken profile must not hide the job list
+            skills = []
+    hours = max(body.hours, 1)
+    f = Filters(
+        cities=[CITY_KEY.get(c, c.lower()) for c in body.cities],
+        include_remote=body.include_remote, levels=body.levels, families=body.families,
+        job_types=body.job_types, work_modes=body.work_modes, any_skills=skills,
+        company_tiers=body.tiers, posted_within_days=None, posted_within_hours=hours,
+        keyword=body.keyword, exclude_companies=body.exclude_companies, verdicts=[],
+        sources=body.sources, it_only=True, sort=body.sort,
+    )
+    with Store(Paths.jobs_db) as store:
+        jobs = store.recent(days=-(-hours // 24) + 3, include_skipped=True)
+    if not body.show_tracked:
+        jobs, _ = split_tracked(jobs, read_status(Paths.status))
+    hits = search(jobs, f)
+    sources = sorted({s for j in jobs for s in j.sources})
+    start = max(body.offset, 0)
+    page = hits[start: start + max(1, min(body.limit, 500))]
+    return {
+        "total": len(jobs), "total_hits": len(hits), "offset": body.offset, "sources": sources,
+        "has_profile": bool(skills),
+        "hits": [
+            {**_job_row(h.job), "level": h.level, "type": h.job_type, "mode": h.work_mode,
+             "families": h.families, "matched": h.matched, "match": h.match_pct,
+             "degree": degree_note(h.job), "batches": batch_years(h.job),
+             "strong": True}
             for h in page
         ],
     }
@@ -1131,16 +1206,22 @@ def _dash_jobs(out: dict[str, Any]) -> None:
         with Store(Paths.jobs_db) as store:
             recent = store.recent(days=30)
             row = store.db.execute("SELECT MAX(started_at) FROM runs").fetchone()
-        day_ago = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+        # Counts use the same search and the same "posted" date as the job pages, so the
+        # number you click is the number you see there.
         out["jobs"] = {"tracked_30d": len(recent), "last_fetch": row[0] if row else None,
-                       "new_24h": sum(1 for j in recent if (j.first_seen or "") >= day_ago)}
+                       "it_24h": it_search(ItSearchIn(hours=24, limit=1))["total_hits"],
+                       "new_24h": None}
         if out["has_profile"]:
             try:
                 d = private_defaults()
-                res = private_search(SearchIn(cities=d["cities"], families=d["families"],
-                                              job_types=d["job_types"], days=7))
+                base = {"cities": d["cities"], "families": d["families"],
+                        "job_types": d["job_types"], "include_remote": d["include_remote"],
+                        "levels": d["levels"]}
+                res = private_search(SearchIn(**base, days=7))
                 out["top"] = res["hits"][:8]
                 out["jobs"]["matching_7d"] = res["total_hits"]
+                out["jobs"]["new_24h"] = private_search(
+                    SearchIn(**base, hours=24, limit=1))["total_hits"]
             except HTTPException:
                 pass
 

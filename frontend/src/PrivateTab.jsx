@@ -9,6 +9,12 @@ const PAGE = 100
 
 export default function PrivateTab({ meta, goProfile }) {
   const [f, setF] = usePersist('private.filters', null) // remembered between visits
+  // The dashboard's "New for you in 24 hours" opens this page at 24 hours with the default filters.
+  useEffect(() => {
+    if (localStorage.getItem('jr.private.go24') !== '1') return
+    localStorage.removeItem('jr.private.go24')
+    setF(null)
+  }, [])
   const [skills, setSkills] = useState([])
   const [res, setRes] = useState(null)
   const [error, setError] = useState('')
@@ -21,7 +27,9 @@ export default function PrivateTab({ meta, goProfile }) {
       setF((cur) => cur || {
         cities: d.cities, include_remote: d.include_remote, levels: d.levels,
         families: d.families, job_types: d.job_types, work_modes: d.work_modes,
-        must_skills: [], tiers: [], days: 14, hours: 168, keyword: '', sources: [], hide_btech_only: false, batch_year: '',
+        must_skills: [], tiers: [], days: 14,
+        hours: localStorage.getItem('jr.private.hours24') === '1' ? (localStorage.removeItem('jr.private.hours24'), 24) : 168,
+        sort: 'relevance', keyword: '', sources: [], hide_btech_only: false, batch_year: '',
         exclude_companies: d.exclude_companies, verdicts: ['apply', 'maybe'],
         min_score: 0, min_match: 0, show_tracked: false,
       })
@@ -120,11 +128,14 @@ export default function PrivateTab({ meta, goProfile }) {
         <label className="check"><input type="checkbox" checked={f.show_tracked} onChange={(e) => set('show_tracked')(e.target.checked)} /> Show jobs I already marked</label>
       </aside>
       <section className="results">
-        <input className="search" placeholder="Search title, company or job text" value={f.keyword} onChange={(e) => set('keyword')(e.target.value)} />
+        <div className="results-bar">
+          <input className="search" placeholder="Search title, company or job text" value={f.keyword} onChange={(e) => set('keyword')(e.target.value)} />
+          <SortToggle value={f.sort || 'relevance'} onChange={set('sort')} />
+        </div>
         {error && <p className="error">{error}</p>}
         {res && (
           <>
-            <p className="hint">{res.note || `${res.total_hits} jobs match, best first. Showing ${res.hits.length}.`}</p>
+            <p className="hint">{res.note || `${res.total_hits} jobs match, ${(f.sort || 'relevance') === 'freshness' ? 'newest first' : 'best first'}. Showing ${res.hits.length}.`}</p>
             <table>
               <thead>
                 <tr><th>Match</th><th>Score</th><th>Job</th><th>Where</th><th>Level</th><th>Type</th><th>Your skills found</th></tr>
@@ -132,13 +143,13 @@ export default function PrivateTab({ meta, goProfile }) {
               <tbody>
                 {res.hits.map((h, n) => (
                   <React.Fragment key={h.id}>
-                  {!h.strong && (n === 0 || res.hits[n - 1].strong) && (
+                  {(f.sort || 'relevance') === 'relevance' && !h.strong && (n === 0 || res.hits[n - 1].strong) && (
                     <tr className="group-row"><td colSpan={7}>Lower relevance: still shown, never hidden</td></tr>
                   )}
                   <tr className={pick && pick.id === h.id ? 'sel' : ''} onClick={() => setPick(h)}>
                     <td><MatchBar value={h.match} /></td>
                     <td><Badge kind={h.verdict}>{h.score}</Badge></td>
-                    <td><b>{h.title}</b>{h.new && <span className="new">NEW</span>}<div className="sub">{h.company}{h.tier === 1 ? ' ★' : ''}</div></td>
+                    <td><b>{h.title}</b>{h.new && <span className="new">NEW</span>}<div className="sub">{h.company}{h.tier === 1 ? ' ★' : ''} · {postedAgo(h.posted)}</div></td>
                     <td>{h.where}<div className="sub">{h.mode}</div></td>
                     <td>{h.level}</td>
                     <td>{h.type}</td>
@@ -162,7 +173,7 @@ export default function PrivateTab({ meta, goProfile }) {
   )
 }
 
-function JobDrawer({ hit, ai, onClose, onMarked }) {
+export function JobDrawer({ hit, ai, onClose, onMarked }) {
   const [job, setJob] = useState(null)
   const [fit, setFit] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -212,4 +223,25 @@ function JobDrawer({ hit, ai, onClose, onMarked }) {
       )}
     </div>
   )
+}
+
+
+export function SortToggle({ value, onChange }) {
+  return (
+    <div className="seg sort" title="Order of the list">
+      <button type="button" className={value === 'relevance' ? 'on' : ''} onClick={() => onChange('relevance')}>Most relevant</button>
+      <button type="button" className={value === 'freshness' ? 'on' : ''} onClick={() => onChange('freshness')}>Newest first</button>
+    </div>
+  )
+}
+
+export function postedAgo(iso) {
+  if (!iso) return 'date unknown'
+  const t = new Date(iso.length <= 10 ? iso + 'T00:00:00Z' : iso).getTime()
+  if (Number.isNaN(t)) return 'date unknown'
+  const h = Math.max(0, Math.round((Date.now() - t) / 36e5))
+  if (h < 1) return 'posted just now'
+  if (h < 24) return `posted ${h}h ago`
+  const d = Math.round(h / 24)
+  return `posted ${d} day${d === 1 ? '' : 's'} ago`
 }

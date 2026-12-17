@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Briefcase, CalendarClock, Landmark, Send, Sparkles, TrendingUp } from 'lucide-react'
+import { Briefcase, CalendarClock, Cpu, Landmark, Send, Sparkles, TrendingUp } from 'lucide-react'
 import { get } from './api.js'
 import { Badge, Kpi, MatchBar, PageHeader, TaskButton, timeAgo, useOnEvent } from './ui.jsx'
 
@@ -40,7 +40,8 @@ export default function Dashboard({ go, meta }) {
         </div>
       )}
       <div className="kpis">
-        <Kpi icon={Sparkles} label="New in 24 hours" value={j.new_24h} tone="accent" onClick={() => go('jobs')} />
+        <Kpi icon={Sparkles} label="New for you (24h)" value={j.new_24h ?? "–"} tone="accent" sub="matches your profile" onClick={() => { localStorage.setItem('jr.private.go24', '1'); localStorage.setItem('jr.private.hours24', '1'); go('jobs') }} />
+        <Kpi icon={Cpu} label="All IT jobs (24h)" value={j.it_24h ?? 0} sub="any role, all India" onClick={() => { localStorage.setItem('jr.it.hours24', '1'); go('it') }} />
         <Kpi icon={Briefcase} label="Match you (7 days)" value={j.matching_7d} onClick={() => go('jobs')} />
         <Kpi icon={Landmark} label="Govt jobs you can apply" value={d.govt.eligible} sub={d.govt.total ? `of ${d.govt.total} notices` : ''} onClick={() => go('govt')} />
         <Kpi icon={Send} label="Applied this week" value={a.applied} sub={`${a.total_applied || 0} all time`} onClick={() => go('apps')} />
