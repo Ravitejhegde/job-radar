@@ -521,3 +521,23 @@ export function fillDrafts(drafts) {
   }
   return n
 }
+
+// On a job's own page (the role, not the form yet): press its Apply button once, so the
+// application form opens and can be filled. Never a Submit or Send button, never on job sites
+// whose terms forbid bots. Returns the button text it pressed, or ''.
+export function clickApply() {
+  if (/(^|\.)(linkedin\.com|naukri\.com|foundit\.in|instahyre\.com|internshala\.com|hirist\.tech|cutshort\.io)$|indeed\.|glassdoor\./.test(location.hostname)) return ''
+  const visible = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)
+  const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]):not([type=checkbox]), textarea, select')].filter(visible)
+  if (fields.length >= 3) return '' // the form is already here
+  const label = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ')
+  const els = [...document.querySelectorAll('a, button, [role=button], input[type=button]')].filter(visible)
+  const want = [/^apply manually$/i, /^apply now$/i, /^apply for this (job|position|role|opportunity)$/i,
+    /^apply (to|for) (this )?(job|role|position)$/i, /^apply$/i, /^apply online$/i,
+    /^start (your |my )?application$/i, /^i'?m interested$/i, /^apply on company (site|website)$/i]
+  for (const re of want) {
+    const el = els.find((e) => re.test(label(e)))
+    if (el && !/submit|send|easy apply/i.test(label(el))) { el.click(); return label(el) }
+  }
+  return ''
+}

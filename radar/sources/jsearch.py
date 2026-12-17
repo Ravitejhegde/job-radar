@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from radar.applylink import ATS_HOSTS, is_generic, pick
 from radar.config import JSearchConfig
 from radar.models import Job
 from radar.normalize import find_cities, is_remote
@@ -23,15 +24,6 @@ NAME = "jsearch"
 URL = "https://jsearch.p.rapidapi.com/search"
 HOST = "jsearch.p.rapidapi.com"
 
-# Apply links on these hosts can be filled by the apply assistant, so they are preferred.
-ATS_HOSTS = (
-    "greenhouse.io",
-    "lever.co",
-    "ashbyhq.com",
-    "workable.com",
-    "smartrecruiters.com",
-)
-
 _PERIOD_TO_YEAR = {"YEAR": 1, "MONTH": 12, "WEEK": 52, "DAY": 260, "HOUR": 2080}
 
 
@@ -40,25 +32,27 @@ def api_key() -> str | None:
 
 
 def best_apply_link(item: dict[str, Any]) -> str:
-    """ATS link first, then any direct company link, then the default link."""
-    links = [o.get("apply_link") for o in item.get("apply_options") or [] if o.get("apply_link")]
+    """The link that shows this one role and its Apply button, never a careers home page:
+    an ATS role page first, then the company's own job page, then a job board's job page."""
+    opts = item.get("apply_options") or []
     default = item.get("job_apply_link") or ""
-    links = [*links, default] if default else links
-
-    def host(u: str) -> str:
-        return urlsplit(u).netloc.lower()
-
-    for u in links:
-        if any(h in host(u) for h in ATS_HOSTS):
-            return u
-    for o in item.get("apply_options") or []:
-        u = o.get("apply_link") or ""
-        if o.get("is_direct") and u and not manual_only(u):
-            return u
-    for u in links:
-        if not manual_only(u):
-            return u
-    return default or (links[0] if links else "")
+    direct = [o.get("apply_link") or "" for o in opts if o.get("is_direct")]
+    if item.get("job_apply_is_direct") and default:
+        direct.insert(0, default)
+    every = [*(o.get("apply_link") or "" for o in opts), default]
+    ats = [u for u in every if any(h in urlsplit(u).netloc.lower() for h in ATS_HOSTS)
+           and not is_generic(u)]
+    if ats:
+        return ats[0]
+    own = [u for u in direct if u and not manual_only(u) and not is_generic(u)]
+    if own:
+        return own[0]
+    boards = [u for u in every if u and not is_generic(u)]
+    if boards:
+        # a job board's page for the role beats a careers home page
+        boards.sort(key=lambda u: manual_only(u))
+        return boards[0]
+    return pick([default, *every])
 
 
 def _salary(item: dict[str, Any]) -> tuple[float | None, float | None]:

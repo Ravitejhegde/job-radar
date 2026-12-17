@@ -1,5 +1,5 @@
 // Shared steps used by the popup and the keyboard shortcut.
-import { pageInfo, fillPage, fillDrafts } from './inject.js'
+import { pageInfo, fillPage, fillDrafts, clickApply } from './inject.js'
 
 export const API = 'http://127.0.0.1:8000'
 
@@ -70,4 +70,10 @@ export async function draftLong(tabId, questions, info) {
     target: { tabId, allFrames: true }, func: fillDrafts, args: [d.answers || []],
   })
   return runs.reduce((n, r) => n + (r.result || 0), 0)
+}
+
+// Press the role page's Apply button (main frame only). Returns the button text or ''.
+export async function pressApply(tabId) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: clickApply })
+  return res?.result || ''
 }

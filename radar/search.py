@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 
-from radar.experience import LevelResult, level_for
+from radar.experience import LevelResult, level_for, needs_ai
 from radar.me import FAMILY_WORDS, CareerProfile
 from radar.normalize import mentions_foreign, mentions_india, norm_company
 from radar.prefilter import is_junk_title
@@ -22,7 +22,7 @@ def level_of(job: StoredJob) -> str:
 
 def level_info(job: StoredJob) -> LevelResult:
     r = level_for(job.id, job.title, job.description or "")
-    if r.level == "unclear":
+    if needs_ai(r):
         ai = AI_LEVELS.get(job.id)
         if ai:
             return ai

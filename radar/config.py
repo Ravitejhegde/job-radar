@@ -204,12 +204,16 @@ class AdzunaConfig(_Strict):
             "graduate engineer trainee",
             "entry level developer",
             "python developer",
+            "associate software engineer",
+            "trainee software developer",
+            "junior developer",
         ]
     )
-    max_days_old: int = 3
+    max_days_old: int = 2
     results_per_page: int = 50
     max_pages_per_query: int = 2
     max_calls_per_run: int = 25
+    max_calls_per_day: int = 200  # Adzuna's free plan allows 250 a day
 
 
 class AlertsConfig(_Strict):
@@ -228,16 +232,17 @@ class JSearchConfig(_Strict):
     enabled: bool = True
     queries: list[str] = Field(
         default_factory=lambda: [
-            "python developer fresher in Bengaluru",
-            "software engineer fresher in Bengaluru",
-            "full stack developer fresher in Bengaluru",
-            "backend developer entry level in India",
-            "machine learning engineer fresher in Bengaluru",
-            "associate software engineer in Bengaluru",
+            "software engineer fresher jobs in Bengaluru",
+            "python developer fresher in India",
+            "graduate engineer trainee IT in India",
+            "associate software engineer fresher in Hyderabad",
+            "entry level full stack developer 0 years in India",
+            "trainee software developer fresher in Karnataka",
         ]
     )
     date_posted: str = "today"  # all | today | 3days | week | month
-    max_calls_per_run: int = 6  # one run a day x 6 = about 180 a month, under the free 200
+    max_calls_per_run: int = 6
+    max_calls_per_day: int = 6  # the app fetches hourly; 6 a day stays under the free 200 a month
 
 
 class EmailConfig(_Strict):

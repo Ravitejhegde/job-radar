@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BarChart3, Briefcase, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
-  Settings, Sun, UserRound,
+  Settings, Sun, Sunrise, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
 import ProfileTab from './ProfileTab.jsx'
@@ -11,12 +11,14 @@ import GovtTab from './GovtTab.jsx'
 import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
 import Dashboard from './Dashboard.jsx'
+import Today from './Today.jsx'
 import TopPicks from './TopPicks.jsx'
 import { NumbersTab } from './TrackTabs.jsx'
 import Applications from './Applications.jsx'
 import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
+  { id: 'today', label: 'Today (apply list)', icon: Sunrise, group: 'Find' },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Find' },
   { id: 'picks', label: 'Top picks', icon: Flame, group: 'Find' },
   { id: 'jobs', label: 'Private jobs', icon: Briefcase, group: 'Find' },
@@ -37,7 +39,7 @@ function pageFromHash() {
 
 export default function App() {
   const [meta, setMeta] = useState(null)
-  const [page, setPage] = useState(pageFromHash() || 'dashboard')
+  const [page, setPage] = useState(pageFromHash() || 'today')
   const [theme, setTheme] = usePersist('theme', 'light')
   const [palette, setPalette] = useState(false)
   const [error, setError] = useState('')
@@ -73,10 +75,7 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   const go = useCallback((id) => { window.location.hash = '/' + id }, [])
   useEffect(() => {
-    if (!window.location.hash) {
-      const last = localStorage.getItem('jr.page')
-      if (last && TITLES[JSON.parse(last)]) go(JSON.parse(last))
-    }
+    if (!window.location.hash) go('today') // every morning starts on the apply list
     const onHash = () => { const p = pageFromHash(); if (p) { setPage(p); localStorage.setItem('jr.page', JSON.stringify(p)) } }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -130,6 +129,7 @@ export default function App() {
           </button>
         </header>
         <main className="content"><ErrorBoundary key={page}>
+          {page === 'today' && <Today meta={meta} go={go} />}
           {page === 'dashboard' && <Dashboard go={go} meta={meta} />}
           {page === 'picks' && <TopPicks go={go} />}
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}

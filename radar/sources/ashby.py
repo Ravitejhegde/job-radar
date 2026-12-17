@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from radar.applylink import ashby_apply_url
 from radar.models import Job
 from radar.normalize import find_cities, is_remote
 from radar.sources.base import get_json, parse_iso
@@ -51,7 +52,7 @@ def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[J
                 cities=find_cities(loc_text),
                 remote=bool(item.get("isRemote")) or workplace == "remote" or is_remote(loc_text),
                 url=job_url,
-                apply_url=item.get("applyUrl"),
+                apply_url=item.get("applyUrl") or ashby_apply_url(job_url),
                 description=item.get("descriptionPlain")
                 or html_to_text(item.get("descriptionHtml")),
                 posted_at=parse_iso(item.get("publishedAt")),

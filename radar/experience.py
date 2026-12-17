@@ -460,7 +460,7 @@ def level_for(job_id: int, title: str, text: str) -> LevelResult:
 # day, and each job is checked once. Only the job title and text go to the model.
 
 AI_BATCH = 12
-AI_DAILY_CALLS = 3
+AI_DAILY_CALLS = 6  # free OpenRouter models allow about 50 calls a day
 _AI_SYSTEM = (
     "You read Indian job posts and say what experience each one asks for. For every job return "
     "level: fresher (0 years accepted: freshers, new grads, entry level, a batch year, no "
@@ -520,6 +520,13 @@ def load_ai_levels(path) -> dict[int, LevelResult]:  # noqa: ANN001
     return out
 
 
+def needs_ai(r: LevelResult) -> bool:
+    """Unclear jobs, and jobs called entry only from the title ("Associate Engineer", "SDE 1")
+    with no years stated: the AI reads the text to say whether 0 years is accepted."""
+    return r.level == "unclear" or (r.level == "entry" and r.min_years is None
+                                    and r.reason.startswith("title says"))
+
+
 def ai_check_unclear(path, jobs, *, chat=None, today: str | None = None) -> int:  # noqa: ANN001
     """Ask the AI about up to AI_BATCH unclear jobs (one call). Returns how many were checked."""
     import json
@@ -535,7 +542,7 @@ def ai_check_unclear(path, jobs, *, chat=None, today: str | None = None) -> int:
         if calls_today >= AI_DAILY_CALLS:
             return 0
         todo = [j for j in jobs if j.id not in done and len(j.description or "") >= 300
-                and classify(j.title, j.description or "").level == "unclear"][:AI_BATCH]
+                and needs_ai(classify(j.title, j.description or ""))][:AI_BATCH]
         if not todo:
             return 0
         if chat is None:

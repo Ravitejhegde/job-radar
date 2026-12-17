@@ -7,6 +7,7 @@ import time
 
 import httpx
 
+from radar import quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
@@ -50,16 +51,20 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
             for board in getattr(cfg.companies, source)
         ]
         results = list(await asyncio.gather(*tasks))
-        if cfg.adzuna.enabled:
+        for mod, sub in ((adzuna, cfg.adzuna), (jsearch, cfg.jsearch)):
+            if not sub.enabled:
+                continue
+            left = quota.remaining(mod.NAME, sub.max_calls_per_day)
+            if left <= 0:
+                results.append(SourceResult(mod.NAME, "all", error="daily free-plan budget used"))
+                continue
+            capped = sub.model_copy(update={"max_calls_per_run": min(sub.max_calls_per_run, left)})
             try:
-                results.extend(await adzuna.fetch_all(client, cfg.adzuna, cfg.limits.retries))
+                got = await mod.fetch_all(client, capped, cfg.limits.retries)
             except Exception as exc:  # noqa: BLE001
-                results.append(SourceResult(adzuna.NAME, "all", error=f"unexpected {exc}"))
-        if cfg.jsearch.enabled:
-            try:
-                results.extend(await jsearch.fetch_all(client, cfg.jsearch, cfg.limits.retries))
-            except Exception as exc:  # noqa: BLE001
-                results.append(SourceResult(jsearch.NAME, "all", error=f"unexpected {exc}"))
+                got = [SourceResult(mod.NAME, "all", error=f"unexpected {exc}")]
+            quota.spend(mod.NAME, sum(r.calls for r in got))
+            results.extend(got)
         return results
     finally:
         if own_client:

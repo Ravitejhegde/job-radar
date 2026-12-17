@@ -1,4 +1,5 @@
-"""Read LinkedIn and Naukri job-alert emails from your own Gmail over IMAP.
+"""Read job-alert emails (LinkedIn, Naukri, Indeed, Foundit, Internshala, Instahyre, Hirist,
+Glassdoor, Cutshort) from your own Gmail over IMAP.
 
 No job-site pages are opened: title, company, location and any snippet come from the email.
 Only messages from the alert senders are read, and only the last few days.
@@ -28,6 +29,32 @@ IMAP_HOST = "imap.gmail.com"
 SENDERS = {
     "linkedin": ["jobalerts-noreply@linkedin.com", "jobs-noreply@linkedin.com", "linkedin.com"],
     "naukri": ["naukri.com"],
+    "indeed": ["indeed.com"],
+    "foundit": ["foundit.in"],
+    "internshala": ["internshala.com"],
+    "instahyre": ["instahyre.com"],
+    "hirist": ["hirist.tech"],
+    "glassdoor": ["glassdoor.co.in", "glassdoor.com"],
+    "cutshort": ["cutshort.io"],
+}
+# Each site: a pattern for its job links (group "id" is the job id) and the clean job address.
+_SITE_LINKS: dict[str, tuple[re.Pattern[str], str]] = {
+    "indeed": (re.compile(r"indeed\.[a-z.]+/(?:rc/clk|viewjob|pagead/clk|m/viewjob|applystart)"
+                          r"[^\s\"']*?[?&](?:jk|vjk)=(?P<id>[0-9a-f]{16})", re.I),
+               "https://in.indeed.com/viewjob?jk={id}"),
+    "foundit": (re.compile(r"foundit\.in/(?:job|seeker/job-details)/(?P<slug>[a-z0-9-]*?)-?(?P<id>\d{6,})",
+                           re.I), "https://www.foundit.in/job/{slug}-{id}"),
+    "internshala": (re.compile(r"internshala\.com/(?:job|internship)/detail/(?P<slug>[a-z0-9-]*?)"
+                               r"(?P<id>\d{6,})", re.I),
+                    "https://internshala.com/job/detail/{slug}{id}"),
+    "instahyre": (re.compile(r"instahyre\.com/job-(?P<id>\d{4,})(?P<slug>-[a-z0-9-]*)?", re.I),
+                  "https://www.instahyre.com/job-{id}{slug}/"),
+    "hirist": (re.compile(r"hirist\.tech/j/(?P<slug>[a-z0-9-]*?)-?(?P<id>\d{5,})", re.I),
+               "https://www.hirist.tech/j/{slug}-{id}"),
+    "glassdoor": (re.compile(r"glassdoor\.[a-z.]+/.*?[?&](?:jl|jobListingId)=(?P<id>\d{6,})", re.I),
+                  "https://www.glassdoor.co.in/job-listing/x?jl={id}"),
+    "cutshort": (re.compile(r"cutshort\.io/job/(?P<slug>[A-Za-z0-9-]*?)-?(?P<id>[A-Za-z0-9]{6,})(?:[/?#]|$)",
+                            re.I), "https://cutshort.io/job/{slug}-{id}"),
 }
 
 _LINKEDIN_JOB_RE = re.compile(r"linkedin\.com/(?:comm/)?jobs/view/(?:[^/?#]*-)?(\d{6,})", re.I)
@@ -119,6 +146,24 @@ def _clean_naukri(href: str) -> tuple[str, str] | None:
     return m.group(2), f"https://www.naukri.com{path}"
 
 
+def _clean_generic(site: str, href: str) -> tuple[str, str] | None:
+    pat, tmpl = _SITE_LINKS[site]
+    raw = unquote(unquote(href))
+    m = pat.search(raw)
+    if not m:
+        return None
+    g = {k: (v or "") for k, v in m.groupdict().items()}
+    return g["id"], tmpl.format(**g).replace("/-", "/")
+
+
+def cleaner(site: str):  # noqa: ANN201
+    if site == "linkedin":
+        return _clean_linkedin
+    if site == "naukri":
+        return _clean_naukri
+    return lambda href: _clean_generic(site, href)
+
+
 @dataclass
 class AlertJob:
     site: str
@@ -129,7 +174,7 @@ class AlertJob:
 
 
 def parse_alert_html(site: str, html_text: str) -> list[AlertJob]:
-    clean = _clean_linkedin if site == "linkedin" else _clean_naukri
+    clean = cleaner(site)
     tokens = tokenize(html_text)
     jobs: dict[str, AlertJob] = {}
     order: list[str] = []

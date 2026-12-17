@@ -22,7 +22,8 @@ _TRACKING_PARAMS = {"gh_src", "source", "src", "ref", "refid", "trackingid", "tr
 
 
 # Sites whose terms forbid bots: the assistant never fills these; you apply by hand.
-MANUAL_ONLY_HOSTS = ("linkedin.com", "naukri.com", "indeed.", "foundit.in", "glassdoor.")
+MANUAL_ONLY_HOSTS = ("linkedin.com", "naukri.com", "indeed.", "foundit.in", "glassdoor.",
+                     "internshala.com", "instahyre.com", "hirist.tech", "cutshort.io")
 
 
 def manual_only(url: str) -> bool:

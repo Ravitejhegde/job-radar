@@ -1,0 +1,148 @@
+import React, { useCallback, useEffect, useState } from 'react'
+import { CheckCircle2, ExternalLink, Play, SkipForward, Sunrise } from 'lucide-react'
+import { post } from './api.js'
+import { JobDrawer } from './PrivateTab.jsx'
+import { PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
+
+const WINDOWS = [{ h: 24, label: '24 hours' }, { h: 48, label: '48 hours' }, { h: 72, label: '3 days' }]
+const TIER_TONE = { sure: 'good', likely: 'warn', check: 'neutral' }
+
+function intent(h) {
+  fetch('/api/apply/intent', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ url: h.link, job_id: h.id, company: h.company, title: h.title }),
+  }).catch(() => {})
+}
+
+function Row({ h, n, onOpen, onMark, asking, setAsking }) {
+  const manual = h.apply_kind === 'manual'
+  const open = () => { if (!manual) intent(h); window.open(h.link, '_blank', 'noopener'); setAsking(h.id) }
+  return (
+    <div className={'card today-row' + (h.applied ? ' done' : '')}>
+      <div className="pick-rank">{h.applied ? <CheckCircle2 size={20} /> : n}</div>
+      <div className="pick-body">
+        <div className="pick-title">
+          <a href="#" onClick={(e) => { e.preventDefault(); onOpen(h) }}><b>{h.title}</b></a>
+          <span className={'pill ' + TIER_TONE[h.tier]} title={h.level_why}>{h.tier_label}</span>
+          {!h.near && <span className="pill neutral" title="Outside your cities">Other city</span>}
+          {h.degree === 'btech_only' && <span className="pill warn">B.E/B.Tech only</span>}
+          {h.batches?.length > 0 && <span className="pill neutral">Batch {h.batches.join(', ')}</span>}
+        </div>
+        <div className="sub">{h.company} · {h.where || 'India'} · posted {timeAgo(h.posted)}</div>
+        {h.level_quote && h.level_quote !== h.title && <div className="quote">“{h.level_quote}”</div>}
+      </div>
+      <div className="pick-side">
+        {h.applied ? <span className="pill good">Applied</span> : asking === h.id ? (
+          <div className="row ask">
+            <span>Did you apply?</span>
+            <button className="primary" onClick={() => onMark(h, 'applied')}>Yes, applied</button>
+            <button onClick={() => setAsking(null)}>Not yet</button>
+          </div>
+        ) : (
+          <div className="row">
+            <button className="primary" onClick={open} title={manual ? 'Opens the job page on the job site. Apply there yourself (this site does not allow autofill).' : 'Opens this role\'s apply page. The extension clicks Apply and fills the form; you review and submit.'}>
+              {manual ? <>Open role <ExternalLink size={14} /></> : <>Apply (autofill) <ExternalLink size={14} /></>}
+            </button>
+            <button onClick={() => onMark(h, 'applied')}>Mark applied</button>
+            <button className="ghost" title="Hide this job" onClick={() => onMark(h, 'not_interested')}><SkipForward size={14} /></button>
+          </div>
+        )}
+        {!h.direct && !h.applied && <div className="hint">Link goes to the careers site: search the role there</div>}
+      </div>
+    </div>
+  )
+}
+
+export default function Today({ meta, go }) {
+  const [hours, setHours] = usePersist('today.hours', 24)
+  const [target, setTarget] = usePersist('today.target', 30)
+  const [interns, setInterns] = usePersist('today.interns', false)
+  const [nearOnly, setNearOnly] = usePersist('today.near', false)
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [pick, setPick] = useState(null)
+  const [asking, setAsking] = useState(null)
+  const [showChecks, setShowChecks] = useState(false)
+  const load = useCallback(() => {
+    setErr('')
+    post('/api/today', { hours, target, include_interns: interns, near_only: nearOnly })
+      .then(setData).catch((e) => setErr(e.message))
+  }, [hours, target, interns, nearOnly])
+  useEffect(() => { load() }, [load])
+  useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'applications_changed') load() }, [load])
+
+  const mark = async (h, status) => {
+    await post('/api/status', { url: h.link, company: h.company, title: h.title, status, job_id: h.id })
+    setAsking(null)
+    load()
+  }
+  if (!meta.has_profile) return (
+    <><PageHeader title="Today" /><div className="card empty"><p>Fill in your profile first.</p>
+      <button className="primary" onClick={() => go('profile')}>Open My profile</button></div></>
+  )
+  const s = data?.summary
+  const done = s?.applied_today ?? 0
+  const todo = (data?.hits || []).filter((h) => !h.applied)
+  const next = todo[0]
+  const startNext = () => {
+    if (!next) return
+    if (next.apply_kind !== 'manual') intent(next)
+    window.open(next.link, '_blank', 'noopener')
+    setAsking(next.id)
+  }
+  return (
+    <>
+      <PageHeader title="Today" sub="Jobs that accept 0 years of experience, newest first. Apply, then mark it." >
+        <TaskButton name="private_fetch" label="Find new jobs now" onDone={load} />
+      </PageHeader>
+      <div className="card today-head">
+        <div className="today-progress">
+          <Sunrise size={22} />
+          <div>
+            <div className="big">{done} / {target}</div>
+            <div className="muted small">applied today</div>
+          </div>
+          <div className="bar"><div style={{ width: `${Math.min(100, (100 * done) / Math.max(1, target))}%` }} /></div>
+        </div>
+        <div className="row">
+          <div className="seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {WINDOWS.map((w) => <button key={w.h} className={hours === w.h ? 'on' : ''} onClick={() => setHours(w.h)}>{w.label}</button>)}
+          </div>
+          <label className="check"><input type="checkbox" checked={nearOnly} onChange={(e) => setNearOnly(e.target.checked)} /> Only my cities</label>
+          <label className="check"><input type="checkbox" checked={interns} onChange={(e) => setInterns(e.target.checked)} /> Include internships</label>
+          <label className="check">Daily target <input type="number" min="1" max="200" value={target} style={{ width: 64 }} onChange={(e) => setTarget(Math.max(1, Number(e.target.value) || 30))} /></label>
+          <button className="primary" disabled={!next} onClick={startNext}><Play size={14} /> Apply to next</button>
+        </div>
+        {s && (
+          <div className="muted small">
+            {s.main} fresher jobs in the last {hours} hours ({s.sure} say 0 years, {s.likely} likely) · {s.near} in your cities · {s.check} more say nothing about experience
+          </div>
+        )}
+        {s && s.main < target && (
+          <div className="notice">
+            Only {s.main} of your {target} today. To get more: try 48 hours, turn on job-alert emails
+            (LinkedIn, Naukri, Indeed, Foundit, Internshala with "fresher" or "0 years") in Settings, and add
+            RapidAPI and Adzuna keys. The list also shows {s.check} jobs below that do not state experience.
+          </div>
+        )}
+      </div>
+      {err && <p className="error">{err}</p>}
+      {!data && !err && <div className="spinner" />}
+      {data?.note && <div className="card empty"><p>{data.note}</p></div>}
+      {data && data.hits.map((h, i) => (
+        <Row key={h.id} h={h} n={i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} />
+      ))}
+      {data && data.checks.length > 0 && (
+        <>
+          <button className="ghost" onClick={() => setShowChecks((x) => !x)}>
+            {showChecks ? 'Hide' : 'Show'} {data.checks.length} jobs that do not state experience (read the job first)
+          </button>
+          {showChecks && data.checks.map((h, i) => (
+            <Row key={h.id} h={h} n={data.hits.length + i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} />
+          ))}
+        </>
+      )}
+      {pick && <JobDrawer hit={{ ...pick, type: '', level: pick.tier_label }} ai={meta.ai} onClose={() => setPick(null)} onMarked={() => { setPick(null); load() }} />}
+    </>
+  )
+}

@@ -147,7 +147,11 @@ def _levels_refresh(ai_check: bool = False) -> None:
         if ai_check:
             _env()
             if ai.is_configured():
-                fresh = sorted(jobs, key=lambda j: j.first_seen or "", reverse=True)[:400]
+                from radar.search import is_it_job
+
+                # newest IT jobs first, so today's list gets checked before older jobs
+                fresh = sorted((j for j in jobs if is_it_job(j)),
+                               key=lambda j: j.posted_at or j.first_seen or "", reverse=True)[:400]
                 n = experience.ai_check_unclear(Paths.jobs_db, fresh)
                 if n:
                     print(f"AI checked the experience level of {n} unclear jobs")
@@ -521,6 +525,59 @@ def private_search(body: SearchIn) -> dict[str, Any]:
             for h in page
         ],
     }
+
+
+# ---------------------------------------------------------------- today's apply list
+
+
+class TodayIn(BaseModel):
+    hours: int = 24
+    target: int = 30
+    include_interns: bool = False
+    near_only: bool = False
+
+
+@app.post("/api/today")
+def today_list(body: TodayIn) -> dict[str, Any]:
+    """Jobs posted in the last N hours that accept 0 years, best first, for the morning routine."""
+    from radar import today as today_mod
+    from radar.applylink import apply_kind, is_generic
+
+    p = _need_profile()
+    base = filters_from_profile(p)
+    if not Paths.jobs_db.exists():
+        return {"hits": [], "checks": [], "summary": today_mod.summary([], body.target),
+                "note": "No jobs yet. Press 'Find new jobs'."}
+    with Store(Paths.jobs_db) as store:
+        jobs = store.recent(days=max(-(-body.hours // 24) + 3, 4), include_skipped=True)
+    entries = read_status(Paths.status)
+    _, tracked = split_tracked(jobs, entries)
+    tracked_ids = {j.id for j in tracked}
+    hits = today_mod.build(jobs, cities=base.cities, include_remote=base.include_remote,
+                           hours=max(1, min(body.hours, 24 * 30)), tracked_ids=tracked_ids,
+                           exclude_title_words=base.exclude_title_words,
+                           exclude_companies=base.exclude_companies,
+                           include_interns=body.include_interns)
+    if body.near_only:
+        hits = [h for h in hits if h.near]
+    today_s = date.today().isoformat()
+    applied_today = sum(1 for e in entries.values()
+                        if e.status == "applied" and (e.date or "")[:10] == today_s)
+
+    def row(h: Any) -> dict[str, Any]:
+        link = h.job.link
+        return {**_job_row(h.job), "tier": h.tier, "tier_label": today_mod.TIER_LABEL[h.tier],
+                "near": h.near, "applied": h.applied, "level": h.level.level,
+                "level_why": h.level.reason, "level_quote": h.level.evidence,
+                "apply_kind": apply_kind(link), "direct": not is_generic(link),
+                "sources": h.job.sources, "degree": degree_note(h.job),
+                "batches": batch_years(h.job)}
+
+    main = [h for h in hits if h.tier != "check"]
+    checks = [h for h in hits if h.tier == "check"]
+    return {"hits": [row(h) for h in main], "checks": [row(h) for h in checks[:60]],
+            "summary": {**today_mod.summary(hits, body.target), "applied_today": applied_today},
+            "hours": body.hours}
 
 
 # ---------------------------------------------------------------- all IT jobs

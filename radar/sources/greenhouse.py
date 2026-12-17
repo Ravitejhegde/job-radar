@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from radar.applylink import greenhouse_job_url
 from radar.models import Job
 from radar.normalize import find_cities, is_remote
 from radar.sources.base import get_json, parse_iso
@@ -40,7 +41,7 @@ def parse(slug: str, data: dict[str, Any], company: str | None = None) -> list[J
                 cities=find_cities(loc_text),
                 remote=is_remote(loc_text),
                 url=item.get("absolute_url", ""),
-                apply_url=item.get("absolute_url"),
+                apply_url=greenhouse_job_url(slug, item["id"]),
                 description=html_to_text(item.get("content")),
                 posted_at=parse_iso(item.get("first_published")),
                 updated_at=parse_iso(item.get("updated_at")),

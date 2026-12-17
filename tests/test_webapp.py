@@ -143,3 +143,20 @@ def test_dashboard(client):
     _seed_jobs(a.Paths.jobs_db)
     d = client.get("/api/dashboard").json()
     assert d["jobs"]["new_24h"] >= 2 and d["top"] and d["top"][0]["title"]
+
+
+def test_today_list(client):
+    client.post("/api/profile", json={"answers": ANSWERS, "use_ai": False})
+    _seed_jobs(api.Paths.jobs_db)
+    r = client.post("/api/today", json={"hours": 24, "target": 30}).json()
+    titles = [h["title"] for h in r["hits"]]
+    assert "Python Developer" in titles and "Test Jerin" not in titles
+    first = r["hits"][0]
+    assert first["tier"] == "sure" and first["apply_kind"] == "autofill"
+    assert r["summary"]["target"] == 30 and r["summary"]["applied_today"] == 0
+    client.post("/api/status", json={"url": first["link"], "company": first["company"],
+                                     "title": first["title"], "status": "applied",
+                                     "job_id": first["id"]})
+    r2 = client.post("/api/today", json={"hours": 24}).json()
+    assert r2["summary"]["applied_today"] == 1
+    assert next(h for h in r2["hits"] if h["id"] == first["id"])["applied"]

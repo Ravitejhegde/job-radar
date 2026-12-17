@@ -112,7 +112,7 @@ def test_ai_check_only_unclear_once_and_capped(tmp_path):
     assert ex.ai_check_unclear(db, jobs, chat=chat, today="2026-12-17") == 0  # asked once
     got = ex.load_ai_levels(db)
     assert got[1].level == "fresher" and 3 not in got
-    more = [_job(10 + i, "Developer", "Build things for users. " * 20) for i in range(40)]
-    for _ in range(5):
+    more = [_job(10 + i, "Developer", "Build things for users. " * 20) for i in range(100)]
+    for _ in range(8):
         ex.ai_check_unclear(db, more, chat=chat, today="2026-12-17")
     assert len(sent) == ex.AI_DAILY_CALLS
