@@ -23,14 +23,15 @@ def test_schedule_tick(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(api.Task, "start", lambda self: started.append(self.name))
     now = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
-    assert api.schedule_tick(now) == ["private_fetch", "govt_check"]  # never run before
+    assert api.schedule_tick(now) == ["private_fetch", "govt_check", "drives_check"]  # never run before
     home.save_meta(tmp_path, {"last_private_fetch": (now - timedelta(minutes=30)).isoformat(),
-                              "last_govt_check": (now - timedelta(hours=7)).isoformat()})
+                              "last_govt_check": (now - timedelta(hours=7)).isoformat(),
+                              "last_drives_check": (now - timedelta(hours=1)).isoformat()})
     started.clear()
     assert api.schedule_tick(now) == ["govt_check"]
     assert api.SCHEDULE["next_private_fetch"].startswith("2026-12-17T10:30")
     home.save_settings(tmp_path, {"fetch_every_minutes": 0})
-    assert api.schedule_tick(now + timedelta(days=1)) == ["govt_check"]
+    assert api.schedule_tick(now + timedelta(days=1)) == ["govt_check", "drives_check"]
     c = TestClient(api.app)
     assert c.post("/api/settings", json={"fetch_every_minutes": 5}).json()[
         "fetch_every_minutes"] == 15

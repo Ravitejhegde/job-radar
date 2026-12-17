@@ -1,0 +1,55 @@
+# Fresher hiring drives and programmes: official pages Job Radar watches for "registration open"
+# and the last date. Fix a URL here if a page moves (Settings shows which ones fail).
+# verified: the page was checked to be the company's own page when this file was written.
+- name: TCS National Qualifier Test (NQT)
+  company: TCS
+  url: https://www.tcsion.com/hub/national-qualifier-test/
+  verified: false
+- name: TCS fresher hiring (NQT)
+  company: TCS
+  url: https://tcs.com/careers/india/tcs-fresher-hiring-nqt-2025
+  verified: true
+- name: Wipro Elite National Talent Hunt
+  company: Wipro
+  url: https://careers.wipro.com/elite
+  verified: true
+- name: Cognizant GenC programme
+  company: Cognizant
+  url: https://careers.cognizant.com/india-en/pathways-and-programs/genc-program/
+  verified: true
+- name: Infosys graduate hiring
+  company: Infosys
+  url: https://www.infosys.com/careers/graduates.html
+  verified: false
+- name: Accenture India freshers
+  company: Accenture
+  url: https://www.accenture.com/in-en/careers/local/freshers
+  verified: false
+- name: Capgemini students and graduates
+  company: Capgemini
+  url: https://www.capgemini.com/in-en/careers/career-paths/students-and-graduates/
+  verified: false
+- name: HCLTech freshers
+  company: HCLTech
+  url: https://www.hcltech.com/careers/freshers
+  verified: false
+- name: IBM India early careers
+  company: IBM
+  url: https://www.ibm.com/careers/in-en/early-careers/
+  verified: false
+- name: Microsoft students and graduates
+  company: Microsoft
+  url: https://careers.microsoft.com/v2/global/en/students.html
+  verified: false
+- name: Amazon university hiring (India)
+  company: Amazon
+  url: https://www.amazon.jobs/en/teams/university-recruiting
+  verified: false
+- name: Deloitte India campus and freshers
+  company: Deloitte
+  url: https://www2.deloitte.com/in/en/careers/students.html
+  verified: false
+- name: EY GDS freshers
+  company: EY
+  url: https://www.ey.com/en_in/careers/students
+  verified: false

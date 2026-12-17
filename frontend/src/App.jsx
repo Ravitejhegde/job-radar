@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BarChart3, Briefcase, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
+  BarChart3, Briefcase, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
   Settings, Sun, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
@@ -10,11 +10,13 @@ import GovtTab from './GovtTab.jsx'
 import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
 import Dashboard from './Dashboard.jsx'
+import TopPicks from './TopPicks.jsx'
 import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
 import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Find' },
+  { id: 'picks', label: 'Top picks', icon: Flame, group: 'Find' },
   { id: 'jobs', label: 'Private jobs', icon: Briefcase, group: 'Find' },
   { id: 'govt', label: 'Government jobs', icon: Landmark, group: 'Find' },
   { id: 'apps', label: 'Applications', icon: ClipboardList, group: 'Apply' },
@@ -47,10 +49,17 @@ export default function App() {
   }, [])
   useLiveEvents((ev) => {
     loadSched()
+    if (ev.type === 'reminder') {
+      toast(ev.text, 'bad')
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('Job Radar: last date', { body: ev.text, icon: '/favicon.png' })
+      }
+      return
+    }
     if (ev.type !== 'task_done') return
-    const what = ev.name === 'private_fetch' ? 'Job search' : 'Government check'
+    const what = { private_fetch: 'Job search', govt_check: 'Government check', drives_check: 'Hiring drive check' }[ev.name] || 'Task'
     if (ev.code !== 0) { toast(`${what} failed. Open the page to see why.`, 'bad'); return }
-    const msg = ev.name === 'private_fetch' ? `${ev.new ?? 0} new jobs found` : 'Government sites checked'
+    const msg = ev.name === 'private_fetch' ? `${ev.new ?? 0} new jobs found` : ev.name === 'drives_check' ? 'Hiring drive pages checked' : 'Government sites checked'
     toast(msg, 'good')
     if (ev.new > 0 && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       new Notification('Job Radar', { body: msg, icon: '/favicon.png' })
@@ -119,6 +128,7 @@ export default function App() {
         </header>
         <main className="content"><ErrorBoundary key={page}>
           {page === 'dashboard' && <Dashboard go={go} meta={meta} />}
+          {page === 'picks' && <TopPicks go={go} />}
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
           {page === 'apps' && <><PageHeader title="Applications" sub="Everything you applied to" /><ApplicationsTab meta={meta} /></>}

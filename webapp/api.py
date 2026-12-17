@@ -203,6 +203,9 @@ def _task(name: str) -> Task:
             args += ["--profile", str(Paths.profile)]
     elif name == "govt_check":
         args = ["-m", "radar.govt", "--db", str(Paths.govt_db)]
+    elif name == "drives_check":
+        args = ["-m", "radar.drives", "--file", str(Paths.home / "drives.json"),
+                "--sources", str(Paths.root / "drives.yaml")]
     else:
         raise HTTPException(404, "unknown task")
     t = TASKS.get(name)
@@ -243,7 +246,8 @@ def schedule_tick(now: datetime | None = None) -> list[str]:
     st = home_mod.settings(Paths.home)
     started = []
     for name, every in (("private_fetch", timedelta(minutes=int(st["fetch_every_minutes"]))),
-                        ("govt_check", timedelta(hours=int(st["govt_every_hours"])))):
+                        ("govt_check", timedelta(hours=int(st["govt_every_hours"]))),
+                        ("drives_check", timedelta(hours=int(st["govt_every_hours"])))):
         if every.total_seconds() <= 0:
             SCHEDULE[f"next_{name}"] = None
             continue
@@ -258,11 +262,37 @@ def schedule_tick(now: datetime | None = None) -> list[str]:
     return started
 
 
+def reminders(today: date | None = None) -> list[dict[str, Any]]:
+    """Deadline reminders 3 days, 1 day and on the day; each sent once."""
+    today = today or date.today()
+    sent = home_mod.meta(Paths.home).get("reminded", {})
+    out = []
+    for ev in calendar_events(today):
+        if ev["kind"] == "followup":
+            continue
+        left = (date.fromisoformat(ev["date"]) - today).days
+        if left not in (3, 1, 0):
+            continue
+        key = f"{ev['key']}|{left}"
+        if key in sent:
+            continue
+        when = "today" if left == 0 else f"in {left} day{'s' if left > 1 else ''}"
+        r = {"type": "reminder", "text": f"Last date {when}: {ev['title']}", "link": ev["link"]}
+        BUS.publish(r)
+        sent[key] = today.isoformat()
+        out.append(r)
+    if out:
+        keep = {k: v for k, v in sent.items() if v >= (today - timedelta(days=30)).isoformat()}
+        home_mod.save_meta(Paths.home, {"reminded": keep})
+    return out
+
+
 def _scheduler() -> None:
     threading.Event().wait(20)  # let the app open first
     while True:
         try:
             schedule_tick()
+            reminders()
         except Exception as exc:  # noqa: BLE001 - keep the scheduler alive
             print(f"scheduler: {exc}")
         threading.Event().wait(60)
@@ -780,6 +810,107 @@ def _dash_govt(out: dict[str, Any]) -> None:
         out["closing"] = sorted(
             [r for r in rows if r["days_left"] is not None and 0 <= r["days_left"] <= 14
              and r["status"] != "not_eligible"], key=lambda r: r["days_left"])[:8]
+
+
+# ---------------------------------------------------------------- top picks and drives
+
+
+def _drives() -> list[dict[str, Any]]:
+    from radar import drives as drives_mod
+
+    states = drives_mod.load_state(Paths.home / "drives.json")
+    known = {d.url: d for d in drives_mod.load(Paths.root / "drives.yaml")} if (
+        Paths.root / "drives.yaml").exists() else {}
+    rows = []
+    today = date.today()
+    for url, d in known.items():
+        st = states.get(url)
+        row = {"name": d.name, "company": d.company, "url": url, "verified": d.verified,
+               "status": st.status if st else "not checked yet",
+               "last_date": st.last_date if st else "", "batches": st.batches if st else [],
+               "snippet": st.snippet if st else "", "checked_at": st.checked_at if st else "",
+               "changed_at": st.changed_at if st else "", "error": st.error if st else ""}
+        row["days_left"] = ((date.fromisoformat(row["last_date"]) - today).days
+                            if row["last_date"] else None)
+        rows.append(row)
+    order = {"open": 0, "unknown": 1, "not checked yet": 2, "closed": 3, "failed": 4}
+    return sorted(rows, key=lambda r: (order.get(r["status"], 5), r["days_left"] or 999))
+
+
+def calendar_events(today: date | None = None) -> list[dict[str, Any]]:
+    today = today or date.today()
+    lo, hi = today - timedelta(days=7), today + timedelta(days=90)
+    evs: list[dict[str, Any]] = []
+    if Paths.govt_db.exists():
+        for r in govt_notices()["rows"]:
+            if r["last_date"] and r["status"] != "not_eligible":
+                evs.append({"date": r["last_date"], "title": r["title"][:120], "kind": "govt",
+                            "link": r["link"], "key": f"g{r['id']}", "status": r["status"]})
+    for d in _drives():
+        if d["last_date"] and d["status"] != "closed":
+            evs.append({"date": d["last_date"], "title": d["name"], "kind": "drive",
+                        "link": d["url"], "key": f"d{d['url']}", "status": d["status"]})
+    for e in follow_ups(read_status(Paths.status), today + timedelta(days=30)):
+        due = date.fromisoformat(e.date) + timedelta(days=7) if e.date else None
+        if due:
+            evs.append({"date": due.isoformat(), "title": f"Follow up: {e.title or e.company}",
+                        "kind": "followup", "link": e.url, "key": f"f{e.url}", "status": ""})
+    out = []
+    for e in evs:
+        try:
+            d = date.fromisoformat(e["date"][:10])
+        except ValueError:
+            continue
+        if lo <= d <= hi:
+            out.append({**e, "date": d.isoformat()})
+    return sorted(out, key=lambda e: e["date"])
+
+
+def _pick(h: dict[str, Any], now: datetime) -> dict[str, Any]:
+    why, bonus = [], 0
+    try:
+        posted = datetime.fromisoformat(str(h["posted"]).replace("Z", "+00:00"))
+        posted = posted if posted.tzinfo else posted.replace(tzinfo=UTC)
+        hours = (now - posted).total_seconds() / 3600
+    except (ValueError, TypeError):
+        hours = 999
+    if hours <= 24:
+        bonus += 20
+        why.append("Posted in the last 24 hours")
+    elif hours <= 72:
+        bonus += 10
+        why.append("Posted in the last 3 days")
+    if h.get("tier") == 1:
+        bonus += 15
+        why.append("Top company")
+    elif h.get("tier") == 2:
+        bonus += 8
+        why.append("Well-known company")
+    if h["match"] >= 40:
+        why.append(f"{h['match']}% of your skills")
+    if h.get("level") == "fresher":
+        bonus += 5
+        why.append("Says freshers")
+    return {**h, "pick": h["match"] + h["score"] // 2 + bonus, "why": why,
+            "just_posted": hours <= 24 and h.get("tier") in (1, 2)}
+
+
+@app.get("/api/picks")
+def picks() -> dict[str, Any]:
+    out: dict[str, Any] = {"must": [], "drives": _drives(), "closing": [],
+                           "calendar": calendar_events(), "has_profile": Paths.profile.exists()}
+    if Paths.profile.exists() and Paths.jobs_db.exists():
+        d = private_defaults()
+        res = private_search(SearchIn(cities=d["cities"], families=d["families"],
+                                      job_types=d["job_types"], hours=168, limit=300))
+        now = datetime.now(UTC)
+        ranked = sorted((_pick(h, now) for h in res["hits"] if h["strong"]),
+                        key=lambda h: h["pick"], reverse=True)
+        out["must"] = ranked[:20]
+    today = date.today()
+    out["closing"] = [e for e in out["calendar"] if e["kind"] != "followup"
+                      and 0 <= (date.fromisoformat(e["date"]) - today).days <= 7]
+    return out
 
 
 # ---------------------------------------------------------------- data home and backups
