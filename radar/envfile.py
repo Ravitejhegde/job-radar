@@ -30,8 +30,10 @@ class EnvRead:
     problems: list[str] = field(default_factory=list)
 
 
-def candidates(root: Path) -> list[Path]:
+def candidates(root: Path, data_home: Path | None = None) -> list[Path]:
     out = [root / n for n in NAMES]
+    if data_home:
+        out.append(data_home / ".env")  # survives app updates
     out += [root.parent / ".env", root.parent / ".env.txt"]  # zip unpacked one level too deep
     return out
 
@@ -88,31 +90,58 @@ def read_file(path: Path) -> EnvRead:
     return r
 
 
-def load(root: Path, override: bool = True) -> EnvRead:
-    """Read the first .env-like file found and put its values in os.environ.
+def load(root: Path, override: bool = True, data_home: Path | None = None) -> EnvRead:
+    """Read every .env-like file found (the first one wins per setting) into os.environ.
 
-    override=True lets an edited .env take effect without restarting the app.
+    The file that holds the key is reported. override=True lets an edited .env take effect
+    without restarting the app.
     """
-    for p in candidates(root):
-        if p.is_file():
-            r = read_file(p)
-            for k, v in r.values.items():
-                if override or not os.environ.get(k):
-                    os.environ[k] = v
-            if p.name != ".env":
-                r.problems.append(f"Using '{p.name}' in {p.parent}. Rename it to '.env' "
-                                  "inside the job-radar folder.")
-            return r
-    return EnvRead(problems=[f"No .env file in {root}."])
+    found = [read_file(p) for p in candidates(root, data_home) if p.is_file()]
+    if not found:
+        return EnvRead(problems=[f"No .env file in {root}. Paste your key in Settings instead."])
+    merged: dict[str, str] = {}
+    for r in reversed(found):
+        merged.update(r.values)
+    for k, v in merged.items():
+        if override or not os.environ.get(k):
+            os.environ[k] = v
+    main = next((r for r in found if KEY in r.values), found[0])
+    out = EnvRead(path=main.path, encoding=main.encoding, values=merged,
+                  problems=list(main.problems))
+    p = main.path
+    if p and p.name != ".env" and p.parent == root:
+        out.problems.append(f"Using '{p.name}' in {p.parent}. Rename it to '.env' "
+                            "inside the job-radar folder.")
+    return out
 
 
 def mask(key: str) -> str:
     return f"{key[:9]}…{key[-4:]}" if len(key) > 16 else "(too short)"
 
 
-def diagnose(root: Path) -> dict[str, object]:
+def save_key(data_home: Path, key: str, models: str | None = None) -> Path:
+    """Write the key (and models) into the data home .env, keeping its other lines."""
+    key = key.strip().strip('"').strip("'")
+    if not key.startswith("sk-or-") or re.search(r"\s", key):
+        raise ValueError("An OpenRouter key starts with sk-or- and has no spaces.")
+    path = data_home / ".env"
+    lines = read_file(path).values if path.is_file() else {}
+    lines[KEY] = key
+    if models is not None:
+        if models.strip():
+            lines[MODEL_KEY] = models.strip()
+        else:
+            lines.pop(MODEL_KEY, None)
+    path.write_text("".join(f"{k}={v}\n" for k, v in lines.items()), encoding="utf-8")
+    os.environ[KEY] = key
+    if models is not None:
+        os.environ[MODEL_KEY] = models.strip()
+    return path
+
+
+def diagnose(root: Path, data_home: Path | None = None) -> dict[str, object]:
     before = os.environ.get(KEY, "")
-    r = load(root)
+    r = load(root, data_home=data_home)
     key = os.environ.get(KEY, "").strip()
     problems = list(r.problems)
     if key and not key.startswith("sk-or-"):
@@ -122,12 +151,13 @@ def diagnose(root: Path) -> dict[str, object]:
         problems.append("The key contains a space or line break.")
     if not key:
         problems.append(f"No {KEY} line found. Add one line: {KEY}=sk-or-v1-...")
-    hidden = [p for p in candidates(root) if p.is_file() and p != r.path]
+    hidden = [p for p in candidates(root, data_home) if p.is_file() and p != r.path]
     return {
         "root": str(root),
         "file": str(r.path) if r.path else "",
         "encoding": r.encoding,
-        "checked": [{"path": str(p), "exists": p.is_file()} for p in candidates(root)],
+        "checked": [{"path": str(p), "exists": p.is_file()}
+                    for p in candidates(root, data_home)],
         "other_files": [str(p) for p in hidden],
         "names": sorted(r.values),
         "key_found": bool(key),

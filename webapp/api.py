@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import threading
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from pydantic import BaseModel
 
 from radar import ai, envfile
 from radar import applykit as kit_mod
+from radar import home as home_mod
 from radar.govt import all_notices, check, connect, source_checks
 from radar.main import split_tracked
 from radar.me import (
@@ -60,21 +62,46 @@ for _type, _ext in (("text/css", ".css"), ("text/javascript", ".js"), ("image/pn
 STATIC = Path(__file__).resolve().parent / "static"
 
 
+HOME = home_mod.home()
+
+
 class Paths:
-    """Where the app keeps its files. Tests point these at a temp folder."""
+    """Where the app keeps its files: code in the app folder, your data in the data home
+    (outside the app, so updates never touch it). Tests point these at a temp folder."""
 
     root: Path = ROOT
-    jobs_db: Path = ROOT / "data" / "jobs.db"
-    govt_db: Path = ROOT / "data" / "govt.db"
-    status: Path = ROOT / "status.csv"
-    profile: Path = ROOT / "data" / "my_profile.json"
-    data: Path = ROOT / "data"
+    home: Path = HOME
+    jobs_db: Path = HOME / "jobs.db"
+    govt_db: Path = HOME / "govt.db"
+    status: Path = HOME / "status.csv"
+    profile: Path = HOME / "my_profile.json"
+    data: Path = HOME
+
+
+def _daily_backups() -> None:
+    while True:
+        try:
+            home_mod.backup_if_due(Paths.home)
+        except Exception as exc:  # noqa: BLE001 - never let the backup thread die
+            print(f"backup failed: {exc}")
+        threading.Event().wait(3600)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    src = home_mod.import_old(Paths.home, Paths.root)
+    if src:
+        print(f"Imported your data from {src} into {Paths.home}")
+    home_mod.migrate(Paths.home)
+    threading.Thread(target=_daily_backups, daemon=True).start()
+    yield
 
 
 CITY_KEY = {c: c.lower().replace("delhi ncr", "delhi") for c in CITY_OPTIONS}
 CITY_NAME = {v: k for k, v in CITY_KEY.items()}
 
-app = FastAPI(title="Job Radar", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Job Radar", docs_url="/api/docs", openapi_url="/api/openapi.json",
+              lifespan=lifespan)
 # Only this PC: refuse other host names (protects against DNS-rebinding pages), and let only
 # browser extensions (your Job Radar autofill extension) call the API from another origin.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
@@ -83,7 +110,7 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome|moz)-extension:
 
 
 def _env() -> None:
-    envfile.load(Paths.root)
+    envfile.load(Paths.root, data_home=Paths.home)
 
 
 # ---------------------------------------------------------------- background tasks
@@ -521,18 +548,109 @@ def remember(body: RememberIn) -> dict[str, Any]:
 
 @app.get("/api/ai/status")
 def ai_status() -> dict[str, Any]:
-    d = envfile.diagnose(Paths.root)
+    d = envfile.diagnose(Paths.root, data_home=Paths.home)
     d["models"] = ai.models()
+    d["model_setting"] = os.environ.get("OPENROUTER_MODELS", "")
     return d
+
+
+class KeyIn(BaseModel):
+    key: str
+    models: str | None = None
+
+
+@app.post("/api/ai/key")
+def ai_key(body: KeyIn) -> dict[str, Any]:
+    """Save the key from the Settings page into the data home .env (never sent anywhere else)."""
+    try:
+        path = envfile.save_key(Paths.home, body.key, body.models)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "file": str(path)}
 
 
 @app.post("/api/ai/test")
 def ai_test() -> dict[str, Any]:
     """Check the key with OpenRouter, then make one tiny call. Uses one free request."""
-    d = envfile.diagnose(Paths.root)
+    d = envfile.diagnose(Paths.root, data_home=Paths.home)
     if not d["key_found"]:
         return {"ok": False, "step": "key", "message": "No key found. " + " ".join(d["problems"])}
     return ai.self_test()
+
+
+# ---------------------------------------------------------------- data home and backups
+
+
+@app.get("/api/data")
+def data_info() -> dict[str, Any]:
+    m = home_mod.meta(Paths.home)
+    return {"home": str(Paths.home), "schema": m.get("schema"), "last_backup": m.get("last_backup"),
+            "imported_from": m.get("imported_from"), "backups": home_mod.backups(Paths.home),
+            "settings": home_mod.settings(Paths.home)}
+
+
+@app.post("/api/data/backup")
+def data_backup() -> dict[str, Any]:
+    return {"name": home_mod.backup(Paths.home, reason="manual").name}
+
+
+class RestoreIn(BaseModel):
+    name: str
+
+
+@app.post("/api/data/restore")
+def data_restore(body: RestoreIn) -> dict[str, Any]:
+    try:
+        safety = home_mod.restore(Paths.home, body.name)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "backup not found") from exc
+    return {"ok": True, "safety_backup": safety.name}
+
+
+@app.get("/api/data/backups/{name}")
+def data_download(name: str) -> FileResponse:
+    path = Paths.home / "backups" / Path(name).name
+    if not path.is_file():
+        raise HTTPException(404, "backup not found")
+    return FileResponse(path, filename=path.name, media_type="application/zip")
+
+
+class UploadIn(BaseModel):
+    filename: str
+    data: str  # base64
+
+
+@app.post("/api/data/upload")
+def data_upload(body: UploadIn) -> dict[str, Any]:
+    import base64
+
+    try:
+        name = home_mod.add_backup_file(Paths.home, body.filename, base64.b64decode(body.data))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"name": name}
+
+
+class SettingsIn(BaseModel):
+    backup_copy_dir: str | None = None
+    start_with_windows: bool | None = None
+
+
+@app.post("/api/settings")
+def save_settings(body: SettingsIn) -> dict[str, Any]:
+    changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if changes.get("backup_copy_dir") and not Path(changes["backup_copy_dir"]).is_dir():
+        raise HTTPException(400, "That folder does not exist on this PC.")
+    return home_mod.settings(Paths.home) | home_mod.save_settings(Paths.home, changes)
+
+
+@app.post("/api/data/open")
+def open_folder() -> dict[str, Any]:
+    """Open the data home in File Explorer (Windows only)."""
+    if hasattr(os, "startfile"):
+        os.startfile(Paths.home)  # noqa: S606 - a fixed local folder
+        return {"ok": True}
+    return {"ok": False, "path": str(Paths.home)}
 
 
 # ---------------------------------------------------------------- frontend

@@ -1,7 +1,32 @@
 # Job Radar on Windows / ವಿಂಡೋಸ್‌ನಲ್ಲಿ Job Radar
 
-Version 5: desktop icon (no commands), AI status page, and an Apply kit that answers about 130
-kinds of application-form questions.
+Version 6, step 1: your data now lives in `%LOCALAPPDATA%\JobRadar` (outside the app folder),
+with automatic daily backups. Updating = unzip the new version and run setup; nothing to copy.
+
+## v6 ಹಂತ 1: ಹೊಸದು ಏನು
+
+- ನಿಮ್ಮ ಎಲ್ಲಾ ಡೇಟಾ (profile, Apply kit, resumes, applications, jobs, AI key) ಈಗ
+  `C:\Users\<ನೀವು>\AppData\Local\JobRadar` ನಲ್ಲಿ ಇರುತ್ತದೆ. ಹೊಸ zip ಹಾಕಿದಾಗ ಏನೂ ಕಳೆದುಹೋಗುವುದಿಲ್ಲ.
+  ಮೊದಲ ಬಾರಿ ಆಪ್ ತೆರೆದಾಗ ಹಳೆಯ ಫೋಲ್ಡರ್‌ನಿಂದ (Downloads\job-radar-v5 ಇತ್ಯಾದಿ) ಡೇಟಾವನ್ನು ತಾನಾಗಿ ನಕಲಿಸುತ್ತದೆ.
+- ಪ್ರತಿದಿನ ತಾನಾಗಿ backup (ಕೊನೆಯ 30 ಉಳಿಯುತ್ತವೆ). **Settings → Your data and backups** ನಲ್ಲಿ
+  Back up now, Restore, Download, Upload, ಮತ್ತು OneDrive ಫೋಲ್ಡರ್‌ಗೆ ಪ್ರತಿ ಇಡುವ ಆಯ್ಕೆ.
+- AI key ಅನ್ನು ಈಗ **Settings** ಪುಟದಲ್ಲೇ paste ಮಾಡಿ **Save key** ಒತ್ತಬಹುದು. `.env` ಫೈಲ್ ಬೇಕಿಲ್ಲ.
+
+## ಕನ್ನಡ: v6 ಹಾಕುವುದು (v5 ಇದ್ದರೆ)
+
+1. ಹಳೆಯ Job Radar ವಿಂಡೋ ಮುಚ್ಚಿ. zip ಅನ್ನು Extract All ಮಾಡಿ.
+2. PowerShell ನಲ್ಲಿ (path ಬದಲಿಸಿ):
+   ```powershell
+   cd "$env:USERPROFILE\Downloads\job-radar-v6\job-radar"
+   Get-ChildItem -Recurse | Unblock-File
+   uv sync
+   uv run python -m tools.setup_windows
+   ```
+   ಇದು ಡೆಸ್ಕ್‌ಟಾಪ್ ಐಕಾನ್ ಅನ್ನು ಹೊಸ ಫೋಲ್ಡರ್‌ಗೆ ಬದಲಿಸುತ್ತದೆ ಮತ್ತು ಹಳೆಯ ಡೇಟಾವನ್ನು AppData ಗೆ ನಕಲಿಸುತ್ತದೆ.
+3. ಐಕಾನ್ ಒತ್ತಿ ಆಪ್ ತೆರೆಯಿರಿ → **Settings**: ನಿಮ್ಮ ಡೇಟಾ ಬಂದಿದೆಯೇ, AI on ಇದೆಯೇ ನೋಡಿ.
+4. Extension ಅನ್ನು ಹೊಸ `extension` ಫೋಲ್ಡರ್‌ನಿಂದ ಮತ್ತೆ ಲೋಡ್ ಮಾಡಿ.
+
+Older notes (v5 and before) follow.
 
 ## ಕನ್ನಡ: ಈ zip ಅನ್ನು ಹೇಗೆ ಹಾಕುವುದು (ಒಮ್ಮೆ ಮಾತ್ರ)
 

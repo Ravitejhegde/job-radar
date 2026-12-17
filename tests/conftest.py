@@ -12,3 +12,10 @@ def load_fixture():
         return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
 
     return _load
+
+
+# Keep tests away from your real data home.
+import os as _os  # noqa: E402
+import tempfile as _tempfile  # noqa: E402
+
+_os.environ["JOBRADAR_HOME"] = _tempfile.mkdtemp(prefix="jobradar-test-")

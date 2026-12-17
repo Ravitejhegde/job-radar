@@ -85,3 +85,13 @@ def test_model_names_and_odd_key_names(tmp_path, monkeypatch):
     assert ai.models()[0] == "deepseek/deepseek-chat:free" and ai.DEFAULT_MODELS[0] in ai.models()
     (tmp_path / ".env").write_text(f"OPENROUTER_API_KEY: {KEY}\n")
     assert envfile.diagnose(tmp_path)["key_found"]
+
+
+def test_empty_app_env_does_not_hide_saved_key(tmp_path):
+    app, data = tmp_path / "app", tmp_path / "data"
+    app.mkdir()
+    data.mkdir()
+    (app / ".env").write_text("OPENROUTER_API_KEY=\nGMAIL_ADDRESS=a@b.c\n")
+    envfile.save_key(data, KEY)
+    d = envfile.diagnose(app, data_home=data)
+    assert d["key_found"] and d["file"] == str(data / ".env")

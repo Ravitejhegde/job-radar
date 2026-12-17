@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { get, post } from './api.js'
+import { Field } from './ui.jsx'
 
 export default function SetupTab({ onChanged }) {
   const [st, setSt] = useState(null)
@@ -36,6 +37,7 @@ export default function SetupTab({ onChanged }) {
             <ul>{st.problems.map((p) => <li key={p}>{p}</li>)}</ul>
           </>
         )}
+        <KeyForm current={st.model_setting} onSaved={() => { load(); onChanged && onChanged() }} />
         <p>
           <button className="primary" onClick={run} disabled={busy || !st.key_found}>
             {busy ? 'Testing… (up to a minute)' : 'Test AI now'}
@@ -54,8 +56,9 @@ export default function SetupTab({ onChanged }) {
           </div>
         )}
       </section>
+      <DataCard />
       <section className="card">
-        <h3>How to add the key (ಕೀ ಸೇರಿಸುವುದು ಹೇಗೆ)</h3>
+        <h3>Or add the key by hand (ಕೀ ಸೇರಿಸುವುದು ಹೇಗೆ)</h3>
         <ol style={{ fontSize: 13, lineHeight: 1.7 }}>
           <li>Open <code>{st.root}</code> in File Explorer. Turn on View → Show → File name extensions.</li>
           <li>The file must be named exactly <code>.env</code> (not <code>.env.txt</code>) and be in that folder.</li>
@@ -72,5 +75,93 @@ export default function SetupTab({ onChanged }) {
         )}
       </section>
     </div>
+  )
+}
+
+function KeyForm({ current, onSaved }) {
+  const [key, setKey] = useState('')
+  const [models, setModels] = useState(current || '')
+  const [msg, setMsg] = useState('')
+  const save = async (e) => {
+    e.preventDefault()
+    try {
+      const r = await post('/api/ai/key', { key, models })
+      setKey(''); setMsg('Saved in ' + r.file + '. It is kept when you update the app.'); onSaved()
+    } catch (err) { setMsg(err.message) }
+  }
+  return (
+    <form className="grid" onSubmit={save} style={{ margin: '12px 0' }}>
+      <Field label="Paste your OpenRouter key here" hint="Saved only on this PC. Starts with sk-or-">
+        <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-or-v1-…" />
+      </Field>
+      <Field label="Models (optional, comma separated)" hint="Empty = free defaults. Yours are tried first.">
+        <input value={models} onChange={(e) => setModels(e.target.value)} placeholder="openai/gpt-oss-120b:free" />
+      </Field>
+      <div><button className="primary" disabled={!key.trim()}>Save key</button> <span className="note">{msg}</span></div>
+    </form>
+  )
+}
+
+function DataCard() {
+  const [d, setD] = useState(null)
+  const [msg, setMsg] = useState('')
+  const [dir, setDir] = useState('')
+  const load = () => get('/api/data').then((x) => { setD(x); setDir(x.settings.backup_copy_dir || '') })
+  useEffect(() => { load() }, [])
+  if (!d) return null
+  const act = async (fn, ok) => { try { await fn(); setMsg(ok); load() } catch (e) { setMsg(e.message) } }
+  const upload = (e) => {
+    const f = e.target.files[0]
+    if (!f) return
+    const r = new FileReader()
+    r.onload = () => act(() => post('/api/data/upload', { filename: f.name, data: String(r.result).split(',')[1] }),
+      'Uploaded. Press Restore on it below.')
+    r.readAsDataURL(f)
+  }
+  const when = (t) => (t ? new Date(t).toLocaleString() : 'never')
+  return (
+    <section className="card">
+      <h3>Your data and backups</h3>
+      <p>
+        Everything you save (profile, Apply kit, resumes, applications, jobs, AI key) lives in
+        <br /><code>{d.home}</code><br />
+        outside the app folder, so installing a new version never touches it. A backup is made
+        automatically every day (the last 30 are kept). The AI key is never put in backups.
+      </p>
+      {d.imported_from && <p className="hint">Your earlier data was copied in from {d.imported_from}.</p>}
+      <p>Last backup: <b>{when(d.last_backup)}</b></p>
+      <p>
+        <button className="primary" onClick={() => act(() => post('/api/data/backup'), 'Backup made.')}>Back up now</button>{' '}
+        <button onClick={() => act(() => post('/api/data/open'), 'Opened in File Explorer.')}>Open folder</button>{' '}
+        <label className="btnlike">Upload a backup zip <input type="file" accept=".zip" hidden onChange={upload} /></label>{' '}
+        <span className="note">{msg}</span>
+      </p>
+      <div className="grid">
+        <Field label="Also copy each backup to this folder (optional)" hint="e.g. C:\Users\you\OneDrive\JobRadar backups">
+          <input value={dir} onChange={(e) => setDir(e.target.value)} />
+        </Field>
+        <div><button onClick={() => act(() => post('/api/settings', { backup_copy_dir: dir }), 'Saved.')}>Save folder</button></div>
+      </div>
+      {d.backups.length > 0 && (
+        <details style={{ marginTop: 10 }}>
+          <summary>Backups ({d.backups.length})</summary>
+          <table className="results">
+            <thead><tr><th>Backup</th><th>Size</th><th></th></tr></thead>
+            <tbody>
+              {d.backups.map((b) => (
+                <tr key={b.name}>
+                  <td>{b.name}</td><td>{Math.round(b.size / 1024)} KB</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <a href={`/api/data/backups/${b.name}`}>Download</a>{' '}
+                    <button onClick={() => window.confirm('Restore this backup? Your current data is backed up first.') &&
+                      act(() => post('/api/data/restore', { name: b.name }), 'Restored. Reload the page.')}>Restore</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+    </section>
   )
 }

@@ -101,3 +101,4 @@ button.link { background: none; border: none; color: var(--accent); text-decorat
 button.ai { cursor: pointer; border: none; font: inherit; }
 pre { background: #f2f4f7; padding: 8px 10px; border-radius: 6px; }
 .error { color: #b42318; }
+.btnlike { display: inline-block; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; background: #fff; }

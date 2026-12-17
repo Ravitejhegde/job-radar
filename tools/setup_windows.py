@@ -95,8 +95,7 @@ def fix_env(root: Path) -> str:
         if old.exists():
             shutil.copy2(old, env)
             return f"copied .env from {old.parent}"
-    shutil.copy2(root / ".env.example", env)
-    return "created .env from .env.example: open it and add OPENROUTER_API_KEY=your-key"
+    return "no .env here: paste your key in the app (Settings) and it is kept safe for updates"
 
 
 def main() -> None:
@@ -110,9 +109,11 @@ def main() -> None:
     print(f"  unblocked {unblock(ROOT)} files")
     print(f"  .env: {fix_env(ROOT)}")
 
-    from radar import envfile
+    from radar import envfile, home
 
-    d = envfile.diagnose(ROOT)
+    base = home.prepare(ROOT)
+    print(f"  your data lives in: {base}")
+    d = envfile.diagnose(ROOT, data_home=base)
     print(f"  AI key: {'found ' + d['key_hint'] if d['key_found'] else 'NOT found'}")
     for p in d["problems"]:
         print(f"    - {p}")

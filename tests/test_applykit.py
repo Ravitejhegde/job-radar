@@ -19,6 +19,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api.Paths, "status", tmp_path / "status.csv")
     monkeypatch.setattr(api.Paths, "profile", tmp_path / "data" / "my_profile.json")
     monkeypatch.setattr(api.Paths, "data", tmp_path / "data")
+    monkeypatch.setattr(api.Paths, "home", tmp_path / "data")
     return TestClient(api.app)
 
 
