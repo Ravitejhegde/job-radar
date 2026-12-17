@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 
 from radar.config import Config
+from radar.experience import classify as classify_level
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
 
@@ -199,7 +200,7 @@ def screen(job: Job, cfg: Config) -> Screen:
     s = Screen(verdict="maybe")
     skip: list[str] = []
 
-    if is_senior(job.title):
+    if is_senior(job.title) and not classify_level(job.title).fresher_ok:
         skip.append(f"senior title: {job.title}")
     for word in cfg.screening.skip_title_words:
         if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", job.title, re.I):
@@ -211,6 +212,15 @@ def screen(job: Job, cfg: Config) -> Screen:
         skip.append(f"not an IT/software role: {job.title}")
 
     exp = parse_experience(f"{job.title}\n{text}")
+    lv = classify_level(job.title, text)
+    if lv.fresher_ok:
+        # Same meaning in other words (0-1 yrs, new grad, 2025 batch, fresers...): fresher.
+        exp.fresher_ok, exp.min_years = True, 0.0
+        exp.max_years = lv.max_years
+        exp.evidence = lv.evidence or exp.evidence
+    elif lv.min_years is not None and lv.confidence == "high":
+        exp.min_years, exp.max_years = lv.min_years, lv.max_years
+        exp.evidence = lv.evidence or exp.evidence
     s.exp_min, s.exp_max = exp.min_years, exp.max_years
     if exp.evidence:
         s.evidence["experience"] = exp.evidence

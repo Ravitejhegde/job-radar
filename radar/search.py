@@ -8,44 +8,44 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 
+from radar.experience import LevelResult, level_for
 from radar.me import FAMILY_WORDS, CareerProfile
 from radar.normalize import mentions_foreign, mentions_india, norm_company
 from radar.prefilter import is_junk_title
 from radar.store import StoredJob
 
-LEVEL_WORDS = {
-    "fresher": ["fresher", "freshers", "new grad", "graduate", "trainee", "campus", "entry level",
-                "entry-level", "early career", "0-1", "0 - 1", "0-2", "0 to 2", "apprentice"],
-    "intern": ["intern", "internship"],
-    "senior": ["senior", "sr.", "sr ", "lead", "principal", "staff", "manager", "architect",
-               "head of", "director"],
-}
-_ENTRY_TITLE = re.compile(r"\b(i|1|associate|junior|jr\.?|sde[- ]?1|sde[- ]?i)\b", re.I)
-
 
 def level_of(job: StoredJob) -> str:
-    """fresher | intern | entry | senior | unclear, from title words and stated years."""
-    t = f" {job.title.lower()} "
-    if any(w in t for w in LEVEL_WORDS["intern"]):
-        return "intern"
-    if any(w in t for w in LEVEL_WORDS["senior"]):
-        return "senior"
-    if any(w in t for w in LEVEL_WORDS["fresher"]):
-        return "fresher"
-    if job.exp_min is not None:
-        if job.exp_min <= 1:
-            return "fresher"
-        if job.exp_min <= 2:
-            return "entry"
-        return "senior"
-    if _ENTRY_TITLE.search(job.title):
-        return "entry"
-    return "unclear"
+    """intern | fresher | entry | senior | unclear (see radar/experience.py for the rules)."""
+    return level_info(job).level
+
+
+def level_info(job: StoredJob) -> LevelResult:
+    r = level_for(job.id, job.title, job.description or "")
+    if r.level == "unclear":
+        ai = AI_LEVELS.get(job.id)
+        if ai:
+            return ai
+    return r
+
+
+AI_LEVELS: dict[int, LevelResult] = {}  # filled from the jobs database (AI check of unclear jobs)
+
+_EXP_SKIP = re.compile(r"^(needs [\d.]+\+ years|senior title: .*)$")
+
+
+def effective_verdict(job: StoredJob, level: str) -> str:
+    """A job the old screen skipped only for "needs N years" but which says freshers are welcome
+    is not a skip."""
+    if job.verdict == "skip" and level == "fresher" and job.reasons and all(
+            _EXP_SKIP.match(r) for r in job.reasons):
+        return "maybe"
+    return job.verdict
 
 
 def job_type_of(job: StoredJob) -> str:
     t = job.title.lower()
-    if "intern" in t:
+    if re.search(r"\b(intern|interns|internship)\b", t):
         return "Internship"
     if any(w in t for w in ("trainee", "apprentice", "graduate engineer")):
         return "Apprenticeship or trainee"
@@ -158,6 +158,7 @@ class Hit:
     families: list[str]
     matched: list[str]
     match_pct: int
+    level_info: LevelResult | None = None
 
 
 _BTECH = re.compile(r"\b(b\.?\s?e\b|b\.?\s?tech|btech|bachelor of (engineering|technology))", re.I)
@@ -213,7 +214,9 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
     excl = {norm_company(c) for c in f.exclude_companies}
     out: list[Hit] = []
     for j in jobs:
-        if f.verdicts and j.verdict not in f.verdicts:
+        lv = level_info(j)
+        lvl = lv.level
+        if f.verdicts and effective_verdict(j, lvl) not in f.verdicts:
             continue
         if j.score < f.min_score:
             continue
@@ -234,7 +237,6 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
             in_city = any(c in f.cities for c in j.cities)
             if not in_city and not (f.include_remote and j.remote):
                 continue
-        lvl = level_of(j)
         if f.levels and lvl not in f.levels:
             continue
         if f.it_only and not is_it_job(j):
@@ -272,7 +274,7 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
         pct = round(100 * len(matched) / len(f.any_skills)) if f.any_skills else 0
         if pct < f.min_match:
             continue
-        out.append(Hit(j, lvl, jt, wm, fam, matched, pct))
+        out.append(Hit(j, lvl, jt, wm, fam, matched, pct, lv))
     if f.sort == "freshness":
         far = datetime(1970, 1, 1, tzinfo=UTC)
         out.sort(key=lambda h: (_when(h.job) or far, h.match_pct + h.job.score), reverse=True)

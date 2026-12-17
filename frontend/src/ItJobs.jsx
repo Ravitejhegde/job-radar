@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { get, post } from './api.js'
 import { Badge, Chips, Field, MatchBar, TaskButton, useOnEvent, usePersist } from './ui.jsx'
-import { JobDrawer, SortToggle, postedAgo } from './PrivateTab.jsx'
+import { JobDrawer, LevelCell, SortToggle, postedAgo } from './PrivateTab.jsx'
 
 const LEVELS = ['intern', 'fresher', 'entry', 'unclear', 'senior']
 const TIERS = [{ value: 1, label: 'Top companies' }, { value: 2, label: 'Well-known' }, { value: 0, label: 'Other' }]
@@ -111,7 +111,7 @@ export default function ItJobs({ meta }) {
                     <td><b>{h.title}</b>{h.new && <span className="new">NEW</span>}<div className="sub">{h.company}{h.tier === 1 ? ' ★' : ''} · {postedAgo(h.posted)}</div></td>
                     <td className="sub">{h.families.join(', ')}</td>
                     <td>{h.where}<div className="sub">{h.mode}</div></td>
-                    <td>{h.level}</td>
+                    <td><LevelCell h={h} /></td>
                     <td>{h.type}</td>
                   </tr>
                 ))}

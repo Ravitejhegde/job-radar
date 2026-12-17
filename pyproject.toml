@@ -44,3 +44,4 @@ testpaths = ["tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "radar/formbank.py" = ["E501"]
+"tests/level_*.py" = ["E501"]

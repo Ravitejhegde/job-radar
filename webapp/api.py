@@ -54,6 +54,7 @@ from radar.search import (
     batch_years,
     degree_note,
     filters_from_profile,
+    level_info,
     search,
 )
 from radar.store import Store, StoredJob
@@ -109,6 +110,7 @@ async def lifespan(_app: FastAPI):
     home_mod.migrate(Paths.home)
     threading.Thread(target=_daily_backups, daemon=True).start()
     threading.Thread(target=_scheduler, daemon=True).start()
+    threading.Thread(target=_levels_refresh, daemon=True).start()
     yield
 
 
@@ -126,6 +128,35 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome|moz)-extension:
 
 def _env() -> None:
     envfile.load(Paths.root, data_home=Paths.home)
+
+
+# ---------------------------------------------------------------- experience levels
+
+
+def _levels_refresh(ai_check: bool = False) -> None:
+    """Load AI answers for unclear jobs, optionally ask about new ones, and pre-compute levels
+    so the job pages open fast."""
+    from radar import experience
+    from radar import search as search_mod
+
+    if not Paths.jobs_db.exists():
+        return
+    try:
+        with Store(Paths.jobs_db) as store:
+            jobs = store.recent(days=60, include_skipped=True)
+        if ai_check:
+            _env()
+            if ai.is_configured():
+                fresh = sorted(jobs, key=lambda j: j.first_seen or "", reverse=True)[:400]
+                n = experience.ai_check_unclear(Paths.jobs_db, fresh)
+                if n:
+                    print(f"AI checked the experience level of {n} unclear jobs")
+        search_mod.AI_LEVELS.clear()
+        search_mod.AI_LEVELS.update(experience.load_ai_levels(Paths.jobs_db))
+        for j in jobs:
+            experience.level_for(j.id, j.title, j.description or "")
+    except Exception as exc:  # noqa: BLE001 - levels are a helper, never break the app
+        print(f"level check skipped: {exc}")
 
 
 # ---------------------------------------------------------------- background tasks
@@ -189,6 +220,8 @@ class Task:
             home_mod.save_meta(Paths.home, {f"last_{self.name}": self.finished})
         BUS.publish({"type": "task_done", "name": self.name, "code": self.code,
                      "new": int(m.group(1)) if m else None})
+        if self.name == "private_fetch":
+            _levels_refresh(ai_check=True)
 
     def state(self) -> dict[str, Any]:
         return {"name": self.name, "running": self.running, "started": self.started,
@@ -434,6 +467,13 @@ class SearchIn(BaseModel):
     sort: str = "relevance"  # relevance | freshness
 
 
+def _level_fields(h: Any) -> dict[str, Any]:
+    lv = h.level_info
+    if lv is None:
+        return {}
+    return {"level_conf": lv.confidence, "level_why": lv.reason, "level_quote": lv.evidence}
+
+
 def _job_row(j: StoredJob) -> dict[str, Any]:
     return {"id": j.id, "title": j.title, "company": j.company, "where": location_text(j),
             "score": j.score, "verdict": j.verdict, "link": j.link, "flags": j.flags,
@@ -476,6 +516,7 @@ def private_search(body: SearchIn) -> dict[str, Any]:
             {**_job_row(h.job), "level": h.level, "type": h.job_type, "mode": h.work_mode,
              "families": h.families, "matched": h.matched, "match": h.match_pct,
              "degree": degree_note(h.job), "batches": batch_years(h.job),
+             **_level_fields(h),
              "strong": h.match_pct >= 20 or h.job.score >= 60}
             for h in page
         ],
@@ -548,7 +589,7 @@ def it_search(body: ItSearchIn) -> dict[str, Any]:
             {**_job_row(h.job), "level": h.level, "type": h.job_type, "mode": h.work_mode,
              "families": h.families, "matched": h.matched, "match": h.match_pct,
              "degree": degree_note(h.job), "batches": batch_years(h.job),
-             "strong": True}
+             **_level_fields(h), "strong": True}
             for h in page
         ],
     }
@@ -567,7 +608,10 @@ def _get_job(job_id: int) -> StoredJob:
 @app.get("/api/private/job/{job_id}")
 def private_job(job_id: int) -> dict[str, Any]:
     j = _get_job(job_id)
+    lv = level_info(j)
     return {**_job_row(j), "description": j.description[:12000], "reasons": j.reasons,
+            "level": lv.level, "level_conf": lv.confidence, "level_why": lv.reason,
+            "level_quote": lv.evidence,
             "evidence": j.evidence, "must_missing": j.must_missing,
             "resume": j.resume_variant, "urls": j.urls}
 

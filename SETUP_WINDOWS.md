@@ -180,6 +180,17 @@ The plan behind all this is in `docs/official-sources-plan.md`.
   (ತೆರೆದು, ಉತ್ತರ ಟೈಪ್ ಮಾಡಿ, ಸರಿಯಾದ ಆಯ್ಕೆ ಒತ್ತುತ್ತದೆ). Expected salary ಗೆ Apply kit ನ "Expected CTC" ಬೇಕು.
 - ಅಪ್‌ಡೇಟ್ ನಂತರ `chrome://extensions` ನಲ್ಲಿ reload ಬಾಣ ಒತ್ತಿ.
 
+## v6.11: ಅನುಭವ ಮಟ್ಟ (experience level) ನಿಖರ ಗುರುತಿಸುವಿಕೆ
+
+- ಹೊಸ `radar/experience.py`: ಒಂದೇ ಅರ್ಥದ ಹಲವು ರೂಪಗಳನ್ನು ಗುರುತಿಸುತ್ತದೆ: "0-1 yrs", "0 to 2 years", "upto 1 year", "6 months", "fresher", "entry level", "new grad", "recent graduates", "2025 batch", "pass outs", "no experience required", "any graduate", "campus hiring", "start your career" ಇತ್ಯಾದಿ.
+- ಕಾಗುಣಿತ ತಪ್ಪುಗಳು: "fresers", "frehsers", "experiance", "entery level", "yeras" ಇತ್ಯಾದಿಗಳನ್ನು ಸರಿಪಡಿಸಿ ಓದುತ್ತದೆ. "refresher", "internal" ಮುಂತಾದ ಸರಿಯಾದ ಪದಗಳನ್ನು ಬದಲಿಸುವುದಿಲ್ಲ.
+- ಅನುಭವವಲ್ಲದ ವರ್ಷಗಳನ್ನು ಬಿಡುತ್ತದೆ: "2 year bond", "company with 25 years", "4 year degree", "age 21-26 years".
+- "Not for freshers", "freshers need not apply" ಇದ್ದರೆ fresher ಎಂದು ತೋರಿಸುವುದಿಲ್ಲ.
+- ಪ್ರತಿ ಉದ್ಯೋಗದ Level ಕೆಳಗೆ ಕಾರಣ ಮತ್ತು ಖಚಿತತೆ (ಹಸಿರು = ಖಚಿತ, ಕಿತ್ತಳೆ = ಸ್ವಲ್ಪ ಖಚಿತ, ಬೂದು = ಖಚಿತವಿಲ್ಲ) ಕಾಣುತ್ತದೆ.
+- ಹಳೆಯ ವಿಧಾನ "needs 3+ years" ಎಂದು skip ಮಾಡಿದ್ದ fresher ಉದ್ಯೋಗಗಳು ಈಗ ಮತ್ತೆ ಕಾಣುತ್ತವೆ.
+- AI: ನಿಯಮಗಳಿಂದ ತಿಳಿಯದ ("unclear") ಉದ್ಯೋಗಗಳನ್ನು ಮಾತ್ರ, ಒಂದು call ನಲ್ಲಿ 12 ರವರೆಗೆ, ದಿನಕ್ಕೆ ಗರಿಷ್ಠ 3 calls. ಉದ್ಯೋಗದ ಪಠ್ಯ ಮಾತ್ರ ಹೋಗುತ್ತದೆ, ನಿಮ್ಮ ವಿವರಗಳಲ್ಲ.
+- ಪರೀಕ್ಷೆ: 258 labelled ಉದಾಹರಣೆಗಳು (`tests/level_cases.py`, `level_holdout.py`, `level_blind.py`).
+
 ## v6.10: ಎಲ್ಲಾ IT ಉದ್ಯೋಗಗಳು (All IT jobs) ಮತ್ತು 24 ಗಂಟೆ ಎಣಿಕೆ ಸರಿಪಡಿಕೆ
 
 - ಹೊಸ ಪುಟ **All IT jobs** (ಎಡಗಡೆ Find ವಿಭಾಗದಲ್ಲಿ): ನಿಮ್ಮ profile ಗೆ ಸೀಮಿತವಲ್ಲ. ಭಾರತದ ಎಲ್ಲಾ IT ಪಾತ್ರಗಳು (Software, Data, QA, DevOps, Networking, SAP/ERP, Embedded, Business analyst, UX ಇತ್ಯಾದಿ), ಎಲ್ಲಾ ಹಂತಗಳು (intern ರಿಂದ senior).

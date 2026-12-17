@@ -151,7 +151,7 @@ export default function PrivateTab({ meta, goProfile }) {
                     <td><Badge kind={h.verdict}>{h.score}</Badge></td>
                     <td><b>{h.title}</b>{h.new && <span className="new">NEW</span>}<div className="sub">{h.company}{h.tier === 1 ? ' ★' : ''} · {postedAgo(h.posted)}</div></td>
                     <td>{h.where}<div className="sub">{h.mode}</div></td>
-                    <td>{h.level}</td>
+                    <td><LevelCell h={h} /></td>
                     <td>{h.type}</td>
                     <td className="sub">{h.matched.join(', ')}
                       {h.degree === 'btech_only' && <div><span className="badge skip">B.Tech only</span></div>}
@@ -215,6 +215,10 @@ export function JobDrawer({ hit, ai, onClose, onMarked }) {
       ))}
       {job && (
         <>
+          {job.level && (
+            <p className="level-box"><b>Experience level: {job.level}</b> <span className={'conf ' + job.level_conf}>{job.level_conf} confidence</span><br />
+              <span className="sub">{job.level_why}{job.level_quote && job.level_quote !== hit.title ? <> · “{job.level_quote}”</> : null}</span></p>
+          )}
           {job.reasons.length > 0 && <><h4>Why the radar picked it</h4><ul>{job.reasons.map((r) => <li key={r}>{r}</li>)}</ul></>}
           {Object.keys(job.evidence).length > 0 && <ul className="sub">{Object.entries(job.evidence).map(([k, v]) => <li key={k}><i>{k}:</i> {v}</li>)}</ul>}
           <h4>Job description</h4>
@@ -244,4 +248,15 @@ export function postedAgo(iso) {
   if (h < 24) return `posted ${h}h ago`
   const d = Math.round(h / 24)
   return `posted ${d} day${d === 1 ? '' : 's'} ago`
+}
+
+
+const CONF = { high: 'Sure', medium: 'Fairly sure', low: 'Not sure' }
+export function LevelCell({ h }) {
+  return (
+    <span title={(h.level_why || '') + (h.level_quote ? `\n“${h.level_quote}”` : '')}>
+      {h.level} {h.level_conf && <span className={'conf-dot ' + h.level_conf} title={CONF[h.level_conf]} />}
+      {h.level_why && <div className="sub why">{h.level_why}</div>}
+    </span>
+  )
 }

@@ -323,3 +323,9 @@ tr.clickable:hover td { background: var(--sunken); }
 .seg.sort button { padding: 7px 12px; white-space: nowrap; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 @media (min-width: 1300px) { .kpis { grid-template-columns: repeat(7, 1fr); } }
+.conf-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 4px; vertical-align: middle; }
+.conf-dot.high { background: #16a34a; } .conf-dot.medium { background: #d97706; } .conf-dot.low { background: #9ca3af; }
+.sub.why { max-width: 180px; white-space: normal; font-size: 11.5px; }
+.level-box { background: var(--soft, rgba(37,99,235,.06)); border-radius: 8px; padding: 8px 10px; }
+.conf { font-size: 11.5px; padding: 1px 6px; border-radius: 6px; margin-left: 6px; }
+.conf.high { background: #dcfce7; color: #166534; } .conf.medium { background: #fef3c7; color: #92400e; } .conf.low { background: #f3f4f6; color: #4b5563; }
