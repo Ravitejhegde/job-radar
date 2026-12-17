@@ -93,7 +93,7 @@ _IT_TITLE = re.compile(
 _NOT_IT = re.compile(
     r"\b(sales (executive|manager|representative)|account executive|recruiter|talent acquisition|"
     r"hr |human resources|accountant|finance (manager|analyst)|legal|counsel|nurse|"
-    r"driver|delivery (executive|associate|partner)|warehouse|chef|marketing manager|"
+    r"(?<!device )(?<!kernel )driver|delivery (executive|associate|partner)|warehouse|chef|marketing manager|"
     r"customer service|call cent(er|re)|telecaller|mechanical|civil engineer|electrical engineer|"
     r"chemical|pharma|medical|teacher|faculty)\b", re.I)
 

@@ -18,6 +18,7 @@ Your cities come first; when they give fewer than the daily target, other Indian
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -27,6 +28,12 @@ from radar.normalize import mentions_foreign, mentions_india
 from radar.prefilter import is_junk_title
 from radar.search import is_it_job, level_info, posted_when
 from radar.store import StoredJob
+
+_NOT_IT_EXTRA = re.compile(
+    r"\b(cafe|caf\u00e9|barista|restaurant|food|kitchen|cook|chef|housekeep\w*|janitor|cashier|"
+    r"retail|store associate|warehouse|delivery (executive|boy|associate|partner)|cab driver|security guard|nurse|"
+    r"sales|account (manager|executive)|recruit\w*|"
+    r"marketing|teacher|tutor|beautician|electrician|plumber|technician - hvac)\b", re.I)
 
 TIERS = ("sure", "likely", "check")
 TIER_LABEL = {"sure": "0 yrs ok", "likely": "Likely 0 yrs", "check": "Not stated"}
@@ -60,9 +67,12 @@ def has_jd(j: StoredJob) -> bool:
 
 
 def _in_india(j: StoredJob) -> bool:
-    if not j.location_raw:
-        return True
-    return not (mentions_foreign(j.location_raw) and not mentions_india(j.location_raw))
+    """Only jobs in India: an Indian city, or the word India. "Seattle, WA" or a bare
+    "Distributed (remote)" from a US company is not shown."""
+    loc = j.location_raw or ""
+    if mentions_foreign(loc) and not mentions_india(loc):
+        return False
+    return bool(j.cities) or mentions_india(loc)
 
 
 def build(jobs: list[StoredJob], *, cities: list[str], include_remote: bool = True,
@@ -84,7 +94,7 @@ def build(jobs: list[StoredJob], *, cities: list[str], include_remote: bool = Tr
             continue
         if j.company.lower().strip() in bad_cos or any(w in j.title.lower() for w in bad_words):
             continue
-        if not is_it_job(j):
+        if not is_it_job(j) or _NOT_IT_EXTRA.search(j.title):
             continue
         lv = level_info(j)
         tier = fresher_tier(lv, include_interns)

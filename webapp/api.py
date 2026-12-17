@@ -595,6 +595,35 @@ def today_list(body: TodayIn) -> dict[str, Any]:
             "hours": body.hours}
 
 
+@app.get("/api/sources/check")
+def sources_check() -> dict[str, Any]:
+    """The last search, per source: places read, jobs fetched, new jobs, failures and the
+    first error. Shown on the Today page so a broken source is easy to spot."""
+    import sqlite3
+    from contextlib import closing
+
+    if not Paths.jobs_db.exists():
+        return {"run": None, "rows": []}
+    with closing(sqlite3.connect(Paths.jobs_db, timeout=60)) as db:
+        last = db.execute("SELECT run_id, MAX(started_at) FROM runs").fetchone()
+        if not last or not last[0]:
+            return {"run": None, "rows": []}
+        rows = db.execute(
+            """SELECT source, COUNT(*), SUM(fetched), SUM(new), SUM(error IS NOT NULL),
+                      MIN(error) FROM runs WHERE run_id = (SELECT run_id FROM runs
+                      ORDER BY started_at DESC LIMIT 1) GROUP BY source ORDER BY SUM(fetched) DESC"""
+        ).fetchall()
+        started = db.execute("SELECT MAX(started_at) FROM runs").fetchone()[0]
+    names = {"blog": "Fresher blogs", "telegram": "Telegram channels", "workday": "Workday sites",
+             "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby",
+             "smartrecruiters": "SmartRecruiters", "workable": "Workable", "amazon": "Amazon",
+             "brave": "Brave search", "jsearch": "JSearch", "adzuna": "Adzuna",
+             "gmail_alerts": "Gmail alerts"}
+    out = [{"source": r[0], "name": names.get(r[0], r[0]), "places": r[1], "fetched": r[2] or 0,
+            "new": r[3] or 0, "failed": r[4] or 0, "error": (r[5] or "")[:160]} for r in rows]
+    return {"run": started, "rows": out}
+
+
 # ---------------------------------------------------------------- all IT jobs
 
 

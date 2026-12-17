@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, ExternalLink, Play, SkipForward, Sunrise } from 'lucide-react'
-import { post } from './api.js'
+import { get, post } from './api.js'
 import { JobDrawer } from './PrivateTab.jsx'
 import { PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
 
@@ -49,6 +49,30 @@ function Row({ h, n, onOpen, onMark, asking, setAsking }) {
         )}
         {!h.direct && !h.applied && <div className="hint">Link goes to the careers site: search the role there</div>}
       </div>
+    </div>
+  )
+}
+
+function SourcesCheck({ open }) {
+  const [d, setD] = useState(null)
+  const [show, setShow] = useState(open)
+  useEffect(() => { get('/api/sources/check').then(setD).catch(() => setD({ rows: [] })) }, [])
+  useOnEvent((ev) => { if (ev.type === 'task_done') get('/api/sources/check').then(setD).catch(() => {}) }, [])
+  if (!d) return null
+  return (
+    <div className="card">
+      <button className="ghost" onClick={() => setShow((x) => !x)}>{show ? 'Hide' : 'Show'} where jobs came from (last search{d.run ? ' ' + timeAgo(d.run) : ''})</button>
+      {show && (d.rows.length === 0 ? <p className="muted">No search has run yet. Press "Find new jobs now".</p> : (
+        <table className="table small">
+          <thead><tr><th>Source</th><th>Places read</th><th>Jobs fetched</th><th>New</th><th>Failed</th><th>First error</th></tr></thead>
+          <tbody>{d.rows.map((r) => (
+            <tr key={r.source}>
+              <td><b>{r.name}</b></td><td>{r.places}</td><td>{r.fetched}</td><td>{r.new}</td>
+              <td className={r.failed ? 'error' : ''}>{r.failed}</td><td className="muted">{r.error}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      ))}
     </div>
   )
 }
@@ -146,6 +170,7 @@ export default function Today({ meta, go }) {
           ))}
         </>
       )}
+      {data && <SourcesCheck open={(data.summary?.main ?? 0) < target} />}
       {pick && <JobDrawer hit={{ ...pick, type: '', level: pick.tier_label }} ai={meta.ai} onClose={() => setPick(null)} onMarked={() => { setPick(null); load() }} />}
     </>
   )

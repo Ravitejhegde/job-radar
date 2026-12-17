@@ -143,3 +143,13 @@ def test_job_without_description_is_never_likely_or_not_stated():
             _sj(3, "Graduate Engineer Trainee", "")]
     got = {h.job.id: h.tier for h in today.build(jobs, cities=["bengaluru"], now=NOW)}
     assert got == {3: "sure"}  # a clear fresher title still counts
+
+
+def test_foreign_and_non_it_jobs_are_out():
+    jobs = [_sj(1, "Cafe Server", "Freshers welcome.", cities=(), loc="Seattle, WA"),
+            _sj(2, "Python Developer", "Freshers welcome.", cities=(), loc="Distributed (remote)",
+                remote=True),
+            _sj(3, "Device Driver Engineer", "0-1 years. Linux kernel."),
+            _sj(4, "Python Developer", "Freshers welcome.", cities=(), loc="India")]
+    got = {h.job.id for h in today.build(jobs, cities=["bengaluru"], now=NOW)}
+    assert got == {3, 4}

@@ -176,3 +176,10 @@ def test_source_keys(client, monkeypatch):
     k = client.get("/api/sources/keys").json()["keys"]
     assert k["BRAVE_API_KEY"]["set"] and "abcdef" not in k["BRAVE_API_KEY"]["hint"]
     assert client.post("/api/sources/keys", json={"values": {"PATH": "x"}}).status_code == 400
+
+
+def test_sources_check(client):
+    assert client.get("/api/sources/check").json()["rows"] == []
+    _seed_jobs(api.Paths.jobs_db)
+    rows = client.get("/api/sources/check").json()["rows"]
+    assert rows[0]["source"] == "lever" and rows[0]["fetched"] == 3 and rows[0]["failed"] == 0
