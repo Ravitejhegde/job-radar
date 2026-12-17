@@ -13,7 +13,7 @@ import sys
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -576,6 +576,44 @@ def ai_test() -> dict[str, Any]:
     if not d["key_found"]:
         return {"ok": False, "step": "key", "message": "No key found. " + " ".join(d["problems"])}
     return ai.self_test()
+
+
+# ---------------------------------------------------------------- dashboard
+
+
+@app.get("/api/dashboard")
+def dashboard() -> dict[str, Any]:
+    """Everything the Dashboard page shows, in one call."""
+    out: dict[str, Any] = {"has_profile": Paths.profile.exists(), "jobs": {}, "top": [],
+                           "govt": {}, "closing": [], "apps": {}, "follow_ups": []}
+    if Paths.jobs_db.exists():
+        with Store(Paths.jobs_db) as store:
+            recent = store.recent(days=30)
+            row = store.db.execute("SELECT MAX(started_at) FROM runs").fetchone()
+        day_ago = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+        out["jobs"] = {"tracked_30d": len(recent), "last_fetch": row[0] if row else None,
+                       "new_24h": sum(1 for j in recent if (j.first_seen or "") >= day_ago)}
+        if out["has_profile"]:
+            try:
+                d = private_defaults()
+                res = private_search(SearchIn(cities=d["cities"], families=d["families"],
+                                              job_types=d["job_types"], days=7))
+                out["top"] = res["hits"][:8]
+                out["jobs"]["matching_7d"] = len(res["hits"])
+            except HTTPException:
+                pass
+    if Paths.govt_db.exists():
+        g = govt_notices()
+        rows = g["rows"]
+        out["govt"] = {"total": len(rows),
+                       "eligible": sum(1 for r in rows if r["status"] == "eligible")}
+        out["closing"] = sorted(
+            [r for r in rows if r["days_left"] is not None and 0 <= r["days_left"] <= 14
+             and r["status"] != "not_eligible"], key=lambda r: r["days_left"])[:8]
+    entries = read_entries(Paths.status)
+    out["apps"] = asdict(week_stats(entries, date.today()))
+    out["follow_ups"] = [asdict(e) for e in follow_ups(read_status(Paths.status), date.today())]
+    return out
 
 
 # ---------------------------------------------------------------- data home and backups

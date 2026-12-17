@@ -133,3 +133,13 @@ def test_static_types_even_if_windows_registry_is_wrong(client):
     js = next((api.STATIC / "assets").glob("*.js")).name
     assert c.get(f"/assets/{css}").headers["content-type"].startswith("text/css")
     assert "javascript" in c.get(f"/assets/{js}").headers["content-type"]
+
+
+def test_dashboard(client):
+    empty = client.get("/api/dashboard").json()
+    assert empty["jobs"] == {} and empty["apps"]["applied"] == 0
+    client.post("/api/profile", json={"answers": ANSWERS, "use_ai": False})
+    from webapp import api as a
+    _seed_jobs(a.Paths.jobs_db)
+    d = client.get("/api/dashboard").json()
+    assert d["jobs"]["new_24h"] >= 2 and d["top"] and d["top"][0]["title"]

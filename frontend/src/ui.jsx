@@ -87,3 +87,45 @@ export function TaskButton({ name, label, onDone }) {
     </div>
   )
 }
+
+// State that survives closing the app (saved in this browser).
+export function usePersist(key, initial) {
+  const [v, setV] = React.useState(() => {
+    try {
+      const raw = localStorage.getItem('jr.' + key)
+      return raw !== null ? JSON.parse(raw) : initial
+    } catch { return initial }
+  })
+  React.useEffect(() => {
+    try { localStorage.setItem('jr.' + key, JSON.stringify(v)) } catch { /* full or blocked */ }
+  }, [key, v])
+  return [v, setV]
+}
+
+export function Kpi({ label, value, sub, tone, icon: Icon, onClick }) {
+  return (
+    <button type="button" className={'kpi ' + (tone || '')} onClick={onClick} disabled={!onClick}>
+      <div className="kpi-top">{Icon && <Icon size={16} />}<span>{label}</span></div>
+      <div className="kpi-v">{value ?? '–'}</div>
+      {sub && <div className="kpi-sub">{sub}</div>}
+    </button>
+  )
+}
+
+export function PageHeader({ title, sub, children }) {
+  return (
+    <div className="page-head">
+      <div><h1>{title}</h1>{sub && <p className="sub">{sub}</p>}</div>
+      <div className="page-actions">{children}</div>
+    </div>
+  )
+}
+
+export function timeAgo(iso) {
+  if (!iso) return 'never'
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 90) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)} min ago`
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`
+  return `${Math.round(s / 86400)} days ago`
+}

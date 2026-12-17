@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react'
 import { get, post } from './api.js'
-import { Badge, Chips, Field, MatchBar, TaskButton } from './ui.jsx'
+import { Badge, Chips, Field, MatchBar, TaskButton, usePersist } from './ui.jsx'
 
 const LEVELS = ['fresher', 'entry', 'unclear', 'intern', 'senior']
 const TIERS = [{ value: 1, label: 'Tier 1' }, { value: 2, label: 'Tier 2' }, { value: 0, label: 'Other' }]
 
 export default function PrivateTab({ meta, goProfile }) {
-  const [f, setF] = useState(null)
+  const [f, setF] = usePersist('private.filters', null) // remembered between visits
   const [skills, setSkills] = useState([])
   const [res, setRes] = useState(null)
   const [error, setError] = useState('')
@@ -16,7 +16,7 @@ export default function PrivateTab({ meta, goProfile }) {
     if (!meta.has_profile) return
     get('/api/private/defaults').then((d) => {
       setSkills(d.skills)
-      setF({
+      setF((cur) => cur || {
         cities: d.cities, include_remote: d.include_remote, levels: d.levels,
         families: d.families, job_types: d.job_types, work_modes: d.work_modes,
         must_skills: [], tiers: [], days: 14, keyword: '',

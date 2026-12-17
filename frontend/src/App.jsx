@@ -1,66 +1,156 @@
-import React, { useEffect, useState } from 'react'
-import { get } from './api.js'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BarChart3, Briefcase, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
+  Settings, Sun, UserRound,
+} from 'lucide-react'
+import { get, post } from './api.js'
 import ProfileTab from './ProfileTab.jsx'
 import PrivateTab from './PrivateTab.jsx'
 import GovtTab from './GovtTab.jsx'
 import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
+import Dashboard from './Dashboard.jsx'
 import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
+import { PageHeader, usePersist } from './ui.jsx'
 
-const TABS = [
-  ['profile', '1. My profile'],
-  ['private', '2. Private jobs'],
-  ['govt', '3. Government jobs'],
-  ['apply', '4. Apply kit'],
-  ['apps', 'My applications'],
-  ['numbers', 'Numbers'],
-  ['setup', 'Settings'],
+const PAGES = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Find' },
+  { id: 'jobs', label: 'Private jobs', icon: Briefcase, group: 'Find' },
+  { id: 'govt', label: 'Government jobs', icon: Landmark, group: 'Find' },
+  { id: 'apps', label: 'Applications', icon: ClipboardList, group: 'Apply' },
+  { id: 'applykit', label: 'Apply kit & resumes', icon: FileText, group: 'Apply' },
+  { id: 'stats', label: 'Numbers', icon: BarChart3, group: 'Apply' },
+  { id: 'profile', label: 'My profile', icon: UserRound, group: 'You' },
+  { id: 'setup', label: 'Settings', icon: Settings, group: 'You' },
 ]
+const TITLES = Object.fromEntries(PAGES.map((p) => [p.id, p.label]))
+
+function pageFromHash() {
+  const id = window.location.hash.replace(/^#\/?/, '')
+  return TITLES[id] ? id : null
+}
 
 export default function App() {
   const [meta, setMeta] = useState(null)
-  const [tab, setTab] = useState(null)
+  const [page, setPage] = useState(pageFromHash() || 'dashboard')
+  const [theme, setTheme] = usePersist('theme', 'light')
+  const [palette, setPalette] = useState(false)
   const [error, setError] = useState('')
-  const refresh = () =>
-    get('/api/meta')
-      .then((m) => {
-        setMeta(m)
-        setTab((t) => t || (m.has_profile ? 'private' : 'profile'))
-      })
-      .catch((e) => setError(e.message))
+  const refresh = useCallback(() => get('/api/meta').then(setMeta).catch((e) => setError(e.message)), [])
+  useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  const go = useCallback((id) => { window.location.hash = '/' + id }, [])
   useEffect(() => {
-    refresh()
+    if (!window.location.hash) {
+      const last = localStorage.getItem('jr.page')
+      if (last && TITLES[JSON.parse(last)]) go(JSON.parse(last))
+    }
+    const onHash = () => { const p = pageFromHash(); if (p) { setPage(p); localStorage.setItem('jr.page', JSON.stringify(p)) } }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [go])
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((x) => !x) }
+      if (e.key === 'Escape') setPalette(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  if (error) return <div className="page"><p className="error">Cannot reach the app: {error}</p></div>
-  if (!meta) return <div className="page"><p>Loading…</p></div>
+  if (error) return <div className="boot"><p className="error">Cannot reach Job Radar: {error}. Is its window still open?</p></div>
+  if (!meta) return <div className="boot"><div className="spinner" /></div>
+  const groups = [...new Set(PAGES.map((p) => p.group))]
   return (
-    <div className="page">
-      <header>
-        <h1>Job Radar</h1>
-        <nav>
-          {TABS.map(([id, label]) => (
-            <button key={id} className={tab === id ? 'tab on' : 'tab'} onClick={() => setTab(id)}>
-              {label}
-            </button>
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand"><img src="/favicon.png" alt="" /><span>Job Radar</span></div>
+        {groups.map((g) => (
+          <nav key={g}>
+            <div className="nav-group">{g}</div>
+            {PAGES.filter((p) => p.group === g).map((p) => (
+              <a key={p.id} href={'#/' + p.id} className={'nav-item' + (page === p.id ? ' on' : '')}>
+                <p.icon size={18} /><span>{p.label}</span>
+              </a>
+            ))}
+          </nav>
+        ))}
+        <div className="sidebar-foot">
+          <button className={'ai-pill ' + (meta.ai ? 'on' : 'off')} onClick={() => go('setup')}>
+            <span className="dot" />AI {meta.ai ? 'on' : 'off'}
+          </button>
+        </div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <button className="searchbox" onClick={() => setPalette(true)}>
+            <Search size={16} /><span>Search jobs or go to…</span><kbd>Ctrl K</kbd>
+          </button>
+          <button className="icon-btn" title="Light / dark" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+        </header>
+        <main className="content">
+          {page === 'dashboard' && <Dashboard go={go} meta={meta} />}
+          {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
+          {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
+          {page === 'apps' && <><PageHeader title="Applications" sub="Everything you applied to" /><ApplicationsTab meta={meta} /></>}
+          {page === 'applykit' && <><PageHeader title="Apply kit & resumes" sub="Answers the autofill extension uses" /><ApplyTab /></>}
+          {page === 'stats' && <><PageHeader title="Numbers" /><NumbersTab /></>}
+          {page === 'profile' && <><PageHeader title="My profile" sub="Used to rank jobs and check government eligibility" /><ProfileTab meta={meta} onSaved={refresh} /></>}
+          {page === 'setup' && <><PageHeader title="Settings" /><SetupTab onChanged={refresh} /></>}
+        </main>
+      </div>
+      {palette && <Palette close={() => setPalette(false)} go={go} meta={meta} theme={theme} setTheme={setTheme} />}
+    </div>
+  )
+}
+
+function Palette({ close, go, meta, theme, setTheme }) {
+  const [q, setQ] = useState('')
+  const [jobs, setJobs] = useState([])
+  const [i, setI] = useState(0)
+  const input = useRef(null)
+  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => {
+    if (q.trim().length < 2 || !meta.has_profile) { setJobs([]); return }
+    const t = setTimeout(() => {
+      post('/api/private/search', { keyword: q.trim(), days: 60, levels: [], verdicts: ['apply', 'maybe', 'skip'], include_remote: true })
+        .then((r) => setJobs(r.hits.slice(0, 8))).catch(() => setJobs([]))
+    }, 200)
+    return () => clearTimeout(t)
+  }, [q, meta.has_profile])
+  const items = useMemo(() => {
+    const low = q.toLowerCase()
+    const pages = PAGES.filter((p) => p.label.toLowerCase().includes(low)).map((p) => ({ key: 'p' + p.id, label: p.label, hint: 'Go to', icon: p.icon, run: () => go(p.id) }))
+    const actions = [
+      { key: 'a-fetch', label: 'Find new jobs now', hint: 'Action', run: () => { post('/api/tasks/private_fetch'); go('dashboard') } },
+      { key: 'a-govt', label: 'Check government sites now', hint: 'Action', run: () => { post('/api/tasks/govt_check'); go('govt') } },
+      { key: 'a-backup', label: 'Back up my data now', hint: 'Action', run: () => post('/api/data/backup') },
+      { key: 'a-theme', label: theme === 'dark' ? 'Light theme' : 'Dark theme', hint: 'Action', run: () => setTheme(theme === 'dark' ? 'light' : 'dark') },
+    ].filter((a) => a.label.toLowerCase().includes(low))
+    const found = jobs.map((h) => ({ key: 'j' + h.id, label: h.title, hint: h.company, run: () => window.open(h.link, '_blank') }))
+    return [...found, ...pages, ...actions]
+  }, [q, jobs, go, theme, setTheme])
+  const pick = (it) => { it.run(); close() }
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(x + 1, items.length - 1)) }
+    if (e.key === 'ArrowUp') { e.preventDefault(); setI((x) => Math.max(x - 1, 0)) }
+    if (e.key === 'Enter' && items[i]) pick(items[i])
+  }
+  return (
+    <div className="overlay" onMouseDown={close}>
+      <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="palette-input"><Search size={18} /><input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setI(0) }} onKeyDown={onKey} placeholder="Search jobs, pages and actions" /></div>
+        <ul>
+          {items.length === 0 && <li className="muted">Nothing found</li>}
+          {items.map((it, n) => (
+            <li key={it.key} className={n === i ? 'on' : ''} onMouseEnter={() => setI(n)} onClick={() => pick(it)}>
+              <span>{it.label}</span><span className="muted">{it.hint}</span>
+            </li>
           ))}
-        </nav>
-        <button className={'ai ' + (meta.ai ? 'on' : 'off')} title="AI settings" onClick={() => setTab('setup')}>
-          AI {meta.ai ? 'on' : 'off'}
-        </button>
-      </header>
-      {!meta.ai && tab !== 'setup' && (
-        <p className="banner">AI is off. <button className="link" onClick={() => setTab('setup')}>See why and fix it</button></p>
-      )}
-      <main>
-        {tab === 'profile' && <ProfileTab meta={meta} onSaved={refresh} />}
-        {tab === 'private' && <PrivateTab meta={meta} goProfile={() => setTab('profile')} />}
-        {tab === 'govt' && <GovtTab goProfile={() => setTab('profile')} />}
-        {tab === 'apply' && <ApplyTab />}
-        {tab === 'apps' && <ApplicationsTab meta={meta} />}
-        {tab === 'numbers' && <NumbersTab />}
-        {tab === 'setup' && <SetupTab onChanged={refresh} />}
-      </main>
+        </ul>
+      </div>
     </div>
   )
 }
