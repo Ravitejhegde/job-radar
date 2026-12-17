@@ -1,0 +1,106 @@
+"""The web app API: profile, private search, government eligibility, status tracking."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from radar.config import Config
+from radar.govt import GovtNotice, GovtPost, connect
+from radar.main import process
+from radar.models import Job
+from radar.sources.base import SourceResult
+from radar.store import Store
+from radar.tracking import Entry, weekly_counts
+from tests.test_profile_search_govt import ANSWERS
+from webapp import api
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(api.Paths, "root", tmp_path)
+    monkeypatch.setattr(api.Paths, "jobs_db", tmp_path / "data" / "jobs.db")
+    monkeypatch.setattr(api.Paths, "govt_db", tmp_path / "data" / "govt.db")
+    monkeypatch.setattr(api.Paths, "status", tmp_path / "status.csv")
+    monkeypatch.setattr(api.Paths, "profile", tmp_path / "data" / "my_profile.json")
+    return TestClient(api.app)
+
+
+def _seed_jobs(path):
+    jobs = [
+        Job(source="lever", source_job_id=str(i), company="Example Labs", title=t,
+            url=f"https://jobs.lever.co/x/{i}", cities=["bengaluru"],
+            description="Freshers welcome. Python, FastAPI and SQL. " * 20)
+        for i, t in [(1, "Python Developer"), (2, "Backend Developer"), (3, "Test Jerin")]
+    ]
+    with Store(path) as store:
+        process(Config(), [SourceResult("lever", "x", jobs=jobs)], store, datetime.now(UTC))
+
+
+def test_flow(client):
+    m = client.get("/api/meta").json()
+    assert not m["has_profile"] and not m["ai"]
+    assert any(q["id"] == "dob" and q["private"] for q in m["questions"])
+    assert client.post("/api/private/search", json={}).status_code == 400
+
+    r = client.post("/api/profile", json={"answers": ANSWERS, "use_ai": True}).json()
+    assert "rules" in r["note"].lower()
+    assert client.get("/api/profile").json()["eligibility"]["category"] == "OBC"
+
+    d = client.get("/api/private/defaults").json()
+    assert d["cities"] == ["Bengaluru", "Hyderabad"] and "python" in d["skills"]
+
+    _seed_jobs(api.Paths.jobs_db)
+    body = {"cities": d["cities"], "levels": d["levels"], "days": 14}
+    hits = client.post("/api/private/search", json=body).json()["hits"]
+    titles = [h["title"] for h in hits]
+    assert "Python Developer" in titles and "Test Jerin" not in titles
+    first = hits[0]
+    detail = client.get(f"/api/private/job/{first['id']}").json()
+    assert "Python" in detail["description"]
+    assert client.post(f"/api/private/job/{first['id']}/fit").status_code == 503  # no key
+
+    client.post("/api/status", json={"url": first["link"], "company": first["company"],
+                                     "title": first["title"], "status": "applied"})
+    after = [h["id"] for h in client.post("/api/private/search", json=body).json()["hits"]]
+    assert first["id"] not in after  # applied jobs leave the list
+    apps = client.get("/api/applications").json()
+    assert apps["rows"][0]["status"] == "applied"
+    assert client.get("/api/numbers").json()["week"]["applied"] == 1
+    assert client.post("/api/status", json={"url": "u", "status": "bogus"}).status_code == 400
+
+
+def test_govt(client):
+    client.post("/api/profile", json={"answers": ANSWERS, "use_ai": False})
+    con = connect(api.Paths.govt_db)
+    for i, post in enumerate([GovtPost(post_name="Programmer", accepts_mca=True),
+                              GovtPost(post_name="Engineer", accepts_mca=False,
+                                       required_degrees=["B.E./B.Tech"])]):
+        con.execute("INSERT INTO notices (source, org_type, state, title, url, first_seen, "
+                    "read_with, fields) VALUES ('KPSC','State','Karnataka',?,?,'2026-12-17',"
+                    "'rules',?)", (f"Notice {i}", f"https://k/{i}.pdf",
+                                   GovtNotice(posts=[post]).model_dump_json()))
+    con.commit()
+    rows = {r["title"]: r["status"] for r in client.get("/api/govt/notices").json()["rows"]}
+    assert rows == {"Notice 0": "eligible", "Notice 1": "not_eligible"}
+
+
+def test_frontend_served(client):
+    if not (api.STATIC / "index.html").exists():
+        pytest.skip("frontend not built")
+    assert "<div id=\"root\">" in client.get("/").text
+
+
+def test_task_unknown(client):
+    assert client.post("/api/tasks/nope").status_code == 404
+
+
+def test_weekly_counts():
+    entries = [Entry("u1", "A", "T", "applied", "2026-12-07"),
+               Entry("u1", "A", "T", "interview", "2026-12-10"),
+               Entry("u2", "B", "T", "applied", "2026-12-01")]
+    assert weekly_counts(entries, date(2026, 12, 12), weeks=2) == [
+        {"week": "2026-11-30", "applied": 1, "replies": 0, "interviews": 0},
+        {"week": "2026-12-07", "applied": 1, "replies": 1, "interviews": 1},
+    ]

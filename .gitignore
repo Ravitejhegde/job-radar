@@ -11,3 +11,6 @@ out/
 profile.yaml
 resumes/
 data/
+
+# Frontend
+frontend/node_modules/

@@ -56,7 +56,7 @@ QUESTIONS: tuple[Question, ...] = (
     Question("linkedin", "LinkedIn URL (optional)", private=True),
     Question("github", "GitHub or portfolio URL (optional)", private=True),
     # For government eligibility (kept on your PC only, never sent to the AI)
-    Question("dob", "Date of birth (YYYY-MM-DD)", private=True, section="Government eligibility",
+    Question("dob", "Date of birth", private=True, section="Government eligibility",
              help="Used only on your PC to check age limits."),
     Question("category", "Reservation category", "select",
              ("General", "EWS", "OBC", "SC", "ST"), private=True,
@@ -325,7 +325,11 @@ def career_by_rules(answers: dict[str, object]) -> CareerAI:
     found = _find_known(text)
     listed = split_list(answers.get("skills"))
     known_flat = {w for ws in found.values() for w in ws}
-    other = [s for s in listed if s.lower() not in known_flat]
+    def _base(x: str) -> str:
+        return re.sub(r"[\s.]*js$", "", x.lower().strip()) or x.lower()
+
+    known_base = {_base(w) for w in known_flat}
+    other = [s for s in listed if s.lower() not in known_flat and _base(s) not in known_base]
     roles = split_list(answers.get("target_roles"))
     families = split_list(answers.get("role_families"))
     if not families:

@@ -1,0 +1,372 @@
+"""Job Radar web app: a small JSON API plus the built React frontend in webapp/static.
+
+Start it with `uv run python -m webapp` (no .exe needed). Everything runs on your PC; the only
+outside calls are the job sources and, if you set a key, OpenRouter.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+from dataclasses import asdict
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from radar import ai
+from radar.govt import all_notices, check, connect, source_checks
+from radar.main import _load_dotenv, split_tracked
+from radar.me import (
+    CITY_OPTIONS,
+    JOB_TYPES,
+    QUESTIONS,
+    ROLE_FAMILIES,
+    WORK_MODES,
+    Eligibility,
+    build_profile,
+    load_profile,
+    save_profile,
+)
+from radar.report import location_text
+from radar.search import Filters, ai_fit, filters_from_profile, search
+from radar.store import Store, StoredJob
+from radar.tracking import (
+    STATUSES,
+    append_status,
+    follow_ups,
+    read_entries,
+    read_status,
+    week_stats,
+    weekly_counts,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = Path(__file__).resolve().parent / "static"
+
+
+class Paths:
+    """Where the app keeps its files. Tests point these at a temp folder."""
+
+    root: Path = ROOT
+    jobs_db: Path = ROOT / "data" / "jobs.db"
+    govt_db: Path = ROOT / "data" / "govt.db"
+    status: Path = ROOT / "status.csv"
+    profile: Path = ROOT / "data" / "my_profile.json"
+
+
+CITY_KEY = {c: c.lower().replace("delhi ncr", "delhi") for c in CITY_OPTIONS}
+CITY_NAME = {v: k for k, v in CITY_KEY.items()}
+
+app = FastAPI(title="Job Radar", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+
+def _env() -> None:
+    _load_dotenv(Paths.root / ".env")
+
+
+# ---------------------------------------------------------------- background tasks
+
+
+class Task:
+    def __init__(self, name: str, args: list[str]) -> None:
+        self.name, self.args = name, args
+        self.running = False
+        self.started: str | None = None
+        self.finished: str | None = None
+        self.code: int | None = None
+        self.output = ""
+
+    def start(self) -> None:
+        if self.running:
+            return
+        self.running, self.code, self.output = True, None, ""
+        self.started, self.finished = datetime.now(UTC).isoformat(timespec="seconds"), None
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+        try:
+            proc = subprocess.run(
+                [sys.executable, *self.args], cwd=Paths.root, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", check=False, env=env,
+            )
+            self.code = proc.returncode
+            self.output = (proc.stdout + "\n" + proc.stderr)[-8000:]
+        except Exception as exc:  # noqa: BLE001
+            self.code, self.output = 1, str(exc)
+        self.running = False
+        self.finished = datetime.now(UTC).isoformat(timespec="seconds")
+
+    def state(self) -> dict[str, Any]:
+        return {"name": self.name, "running": self.running, "started": self.started,
+                "finished": self.finished, "code": self.code, "output": self.output}
+
+
+TASKS: dict[str, Task] = {}
+
+
+def _task(name: str) -> Task:
+    if name == "private_fetch":
+        args = ["-m", "radar", "--no-email", "--db", str(Paths.jobs_db),
+                "--profile", str(Paths.profile), "--status", str(Paths.status)]
+    elif name == "govt_check":
+        args = ["-m", "radar.govt", "--db", str(Paths.govt_db)]
+    else:
+        raise HTTPException(404, "unknown task")
+    t = TASKS.get(name)
+    if t is None or not t.running:
+        t = TASKS[name] = Task(name, args)
+    return t
+
+
+@app.post("/api/tasks/{name}")
+def start_task(name: str) -> dict[str, Any]:
+    t = _task(name)
+    t.start()
+    return t.state()
+
+
+@app.get("/api/tasks/{name}")
+def task_state(name: str) -> dict[str, Any]:
+    t = TASKS.get(name)
+    return t.state() if t else {"name": name, "running": False, "code": None, "output": ""}
+
+
+# ---------------------------------------------------------------- meta and profile
+
+
+@app.get("/api/meta")
+def meta() -> dict[str, Any]:
+    _env()
+    return {
+        "ai": ai.is_configured(),
+        "models": ai.models(),
+        "has_profile": Paths.profile.exists(),
+        "has_jobs": Paths.jobs_db.exists(),
+        "has_govt": Paths.govt_db.exists(),
+        "questions": [asdict(q) for q in QUESTIONS],
+        "options": {"cities": list(CITY_OPTIONS), "families": list(ROLE_FAMILIES),
+                    "job_types": list(JOB_TYPES), "work_modes": list(WORK_MODES),
+                    "statuses": list(STATUSES)},
+    }
+
+
+@app.get("/api/profile")
+def get_profile() -> dict[str, Any] | None:
+    p = load_profile(Paths.profile)
+    return p.model_dump() if p else None
+
+
+class ProfileIn(BaseModel):
+    answers: dict[str, Any]
+    use_ai: bool = True
+
+
+@app.post("/api/profile")
+def post_profile(body: ProfileIn) -> dict[str, Any]:
+    _env()
+    profile, note = build_profile(body.answers, use_ai=body.use_ai)
+    save_profile(profile, Paths.profile)
+    return {"note": note, "profile": profile.model_dump()}
+
+
+# ---------------------------------------------------------------- private jobs
+
+
+def _need_profile():  # noqa: ANN202
+    p = load_profile(Paths.profile)
+    if not p:
+        raise HTTPException(400, "Save your profile first.")
+    return p
+
+
+@app.get("/api/private/defaults")
+def private_defaults() -> dict[str, Any]:
+    p = _need_profile()
+    f = filters_from_profile(p)
+    return {
+        "cities": [CITY_NAME[c] for c in f.cities if c in CITY_NAME],
+        "include_remote": f.include_remote,
+        "levels": f.levels,
+        "families": [x for x in f.families if x in ROLE_FAMILIES],
+        "job_types": [x for x in f.job_types if x in JOB_TYPES],
+        "work_modes": list(WORK_MODES),
+        "skills": p.career.skills.all(),
+        "exclude_companies": f.exclude_companies,
+        "exclude_title_words": f.exclude_title_words,
+    }
+
+
+class SearchIn(BaseModel):
+    cities: list[str] = []
+    include_remote: bool = True
+    levels: list[str] = ["fresher", "entry", "unclear"]
+    families: list[str] = []
+    job_types: list[str] = []
+    work_modes: list[str] = []
+    must_skills: list[str] = []
+    tiers: list[int] = []
+    days: int = 14
+    keyword: str = ""
+    exclude_companies: list[str] = []
+    verdicts: list[str] = ["apply", "maybe"]
+    min_score: int = 0
+    min_match: int = 0
+    show_tracked: bool = False
+
+
+def _job_row(j: StoredJob) -> dict[str, Any]:
+    return {"id": j.id, "title": j.title, "company": j.company, "where": location_text(j),
+            "score": j.score, "verdict": j.verdict, "link": j.link, "flags": j.flags,
+            "tier": j.company_tier, "posted": j.posted_at or j.first_seen,
+            "new": (j.first_seen or "")[:10] == date.today().isoformat()}
+
+
+@app.post("/api/private/search")
+def private_search(body: SearchIn) -> dict[str, Any]:
+    p = _need_profile()
+    if not Paths.jobs_db.exists():
+        return {"total": 0, "hits": [], "note": "No jobs yet. Press 'Fetch new jobs'."}
+    base = filters_from_profile(p)
+    f = Filters(
+        cities=[CITY_KEY.get(c, c.lower()) for c in body.cities],
+        include_remote=body.include_remote, levels=body.levels, families=body.families,
+        job_types=body.job_types, work_modes=body.work_modes, must_skills=body.must_skills,
+        any_skills=p.career.skills.all()[:30], company_tiers=body.tiers,
+        posted_within_days=body.days, keyword=body.keyword,
+        exclude_companies=body.exclude_companies, exclude_title_words=base.exclude_title_words,
+        verdicts=body.verdicts, min_score=body.min_score, min_match=body.min_match,
+    )
+    with Store(Paths.jobs_db) as store:
+        jobs = store.recent(days=max(body.days, 1), include_skipped="skip" in body.verdicts)
+    if not body.show_tracked:
+        jobs, _ = split_tracked(jobs, read_status(Paths.status))
+    hits = search(jobs, f)
+    return {
+        "total": len(jobs),
+        "hits": [
+            {**_job_row(h.job), "level": h.level, "type": h.job_type, "mode": h.work_mode,
+             "families": h.families, "matched": h.matched, "match": h.match_pct}
+            for h in hits[:500]
+        ],
+    }
+
+
+def _get_job(job_id: int) -> StoredJob:
+    if not Paths.jobs_db.exists():
+        raise HTTPException(404, "no jobs yet")
+    with Store(Paths.jobs_db) as store:
+        j = store.get(job_id)
+    if not j:
+        raise HTTPException(404, "job not found")
+    return j
+
+
+@app.get("/api/private/job/{job_id}")
+def private_job(job_id: int) -> dict[str, Any]:
+    j = _get_job(job_id)
+    return {**_job_row(j), "description": j.description[:12000], "reasons": j.reasons,
+            "evidence": j.evidence, "must_missing": j.must_missing,
+            "resume": j.resume_variant, "urls": j.urls}
+
+
+@app.post("/api/private/job/{job_id}/fit")
+def private_fit(job_id: int) -> dict[str, Any]:
+    _env()
+    p = _need_profile()
+    try:
+        return ai_fit(_get_job(job_id), p).model_dump()
+    except ai.AIUnavailable as exc:
+        raise HTTPException(503, f"AI not available: {str(exc)[:200]}") from exc
+
+
+# ---------------------------------------------------------------- government
+
+
+@app.get("/api/govt/notices")
+def govt_notices() -> dict[str, Any]:
+    if not Paths.govt_db.exists():
+        return {"has_profile": Paths.profile.exists(), "rows": [], "sites": []}
+    p = load_profile(Paths.profile)
+    mine = p.eligibility if p else Eligibility()
+    con = connect(Paths.govt_db)
+    today = date.today()
+    rows = []
+    for r in all_notices(con):
+        n = r.notice
+        v = check(n, mine, today) if n else None
+        left = None
+        if n and n.last_date:
+            try:
+                left = (date.fromisoformat(n.last_date) - today).days
+            except ValueError:
+                left = None
+        rows.append({
+            "id": r.id, "status": v.status if v else "check", "org": r.source,
+            "type": r.org_type, "state": r.state or "All India", "title": r.title,
+            "posts": v.posts_ok if v else [], "reasons": v.reasons if v else
+            ["Could not read the notice"], "last_date": n.last_date if n else "",
+            "days_left": left, "read_with": r.read_with, "link": r.url,
+            "kannada": n.kannada_summary if n else "", "summary": n.summary if n else "",
+            "fee": n.fee if n else "", "selection": n.selection if n else "",
+            "first_seen": r.first_seen,
+        })
+    return {"has_profile": p is not None, "rows": rows, "sites": source_checks(con)}
+
+
+# ---------------------------------------------------------------- applications
+
+
+class StatusIn(BaseModel):
+    url: str
+    company: str = ""
+    title: str = ""
+    status: str = "applied"
+    note: str = ""
+
+
+@app.post("/api/status")
+def set_status(body: StatusIn) -> dict[str, Any]:
+    try:
+        e = append_status(body.url, body.company, body.title, body.status, Paths.status,
+                          notes=body.note)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return asdict(e)
+
+
+@app.get("/api/applications")
+def applications() -> dict[str, Any]:
+    latest = read_status(Paths.status)
+    apps = sorted(latest.values(), key=lambda e: e.date, reverse=True)
+    due = follow_ups(latest, date.today())
+    return {"rows": [asdict(e) for e in apps], "follow_ups": [asdict(e) for e in due]}
+
+
+@app.get("/api/numbers")
+def numbers() -> dict[str, Any]:
+    entries = read_entries(Paths.status)
+    w = week_stats(entries, date.today())
+    return {"week": asdict(w), "weekly": weekly_counts(entries, date.today())}
+
+
+# ---------------------------------------------------------------- frontend
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    page = STATIC / "index.html"
+    if not page.exists():
+        raise HTTPException(500, "Frontend not built: run `npm run build` in frontend/")
+    return FileResponse(page)
+
+
+if (STATIC / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
