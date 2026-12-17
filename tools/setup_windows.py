@@ -69,13 +69,6 @@ def make_lnk(where: Path) -> bool:
         return False
 
 
-def make_url_shortcut(where: Path) -> None:
-    """Fallback when PowerShell may not create .lnk files: an internet shortcut to the .bat."""
-    bat = (ROOT / "Start Job Radar.bat").as_uri()
-    where.write_text(f"[InternetShortcut]\nURL={bat}\nIconFile={ICON}\nIconIndex=0\n",
-                     encoding="utf-8")
-
-
 def unblock(root: Path) -> int:
     """Remove the 'downloaded from the internet' mark so Windows does not warn on every start."""
     n = 0
@@ -129,9 +122,7 @@ def main() -> None:
         if make_lnk(lnk):
             print(f"  icon created: {lnk}")
         else:
-            url = folder / f"{NAME}.url"
-            make_url_shortcut(url)
-            print(f"  icon created (simple shortcut): {url}")
+            print(f"  could not create {lnk}. Start the app with: uv run python -m webapp")
     print()
     print("Done. Double-click 'Job Radar' on your Desktop to open the app.")
     print("ಮುಗಿಯಿತು. ಡೆಸ್ಕ್‌ಟಾಪ್‌ನಲ್ಲಿರುವ 'Job Radar' ಐಕಾನ್ ಮೇಲೆ ಡಬಲ್-ಕ್ಲಿಕ್ ಮಾಡಿ.")
