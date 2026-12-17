@@ -29,6 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from radar import ai, envfile
+from radar import applications as apps_mod
 from radar import applykit as kit_mod
 from radar import home as home_mod
 from radar.govt import all_notices, check, connect, source_checks
@@ -57,7 +58,6 @@ from radar.store import Store, StoredJob
 from radar.tracking import (
     STATUSES,
     append_status,
-    follow_ups,
     read_entries,
     read_status,
     week_stats,
@@ -84,6 +84,7 @@ class Paths:
     home: Path = HOME
     jobs_db: Path = HOME / "jobs.db"
     govt_db: Path = HOME / "govt.db"
+    apps_db: Path = HOME / "apps.db"
     status: Path = HOME / "status.csv"
     profile: Path = HOME / "my_profile.json"
     data: Path = HOME
@@ -548,24 +549,164 @@ class StatusIn(BaseModel):
     title: str = ""
     status: str = "applied"
     note: str = ""
+    job_id: int | None = None
+    resume: str = ""
+
+
+@contextlib.contextmanager
+def _apps():
+    """apps.db, with status.csv history brought in the first time."""
+    con = apps_mod.connect(Paths.apps_db)
+    try:
+        m = home_mod.meta(Paths.home)
+        if not m.get("apps_imported"):
+            apps_mod.import_entries(con, read_entries(Paths.status))
+            home_mod.save_meta(Paths.home, {"apps_imported": datetime.now().isoformat()})
+        yield con
+    finally:
+        con.close()
+
+
+def _job_details(job_id: int | None, company: str) -> dict[str, Any]:
+    """What the job said on the day you applied: kept even after the posting is gone."""
+    out: dict[str, Any] = {}
+    if job_id and Paths.jobs_db.exists():
+        with Store(Paths.jobs_db) as store:
+            j = store.get(job_id)
+        if j:
+            desc = j.description or ""
+            need = apps_mod.skills_in(f"{j.title} {desc}")
+            prof = load_profile(Paths.profile)
+            mine = {s.lower() for s in (prof.career.skills.all() if prof else [])}
+            out = {"company": j.company, "title": j.title, "location": location_text(j),
+                   "source": (j.sources or [""])[0], "jd": desc[:30000], "job_id": j.id,
+                   "skills_required": need, "skills_matched": [x for x in need if x in mine],
+                   "salary": apps_mod.salary_in(desc),
+                   "experience": "" if j.exp_min is None else f"{j.exp_min:g}+ years",
+                   "work_mode": "Remote" if j.remote else ""}
+    if company or out.get("company"):
+        with contextlib.suppress(Exception):  # resumes are optional
+            sug = kit_mod.suggest_resume(company or out["company"], out.get("jd", ""), Paths.data)
+            if sug.get("resume"):
+                out["resume"] = sug["resume"]["name"]
+    return out
 
 
 @app.post("/api/status")
 def set_status(body: StatusIn) -> dict[str, Any]:
-    try:
-        e = append_status(body.url, body.company, body.title, body.status, Paths.status,
-                          notes=body.note)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return asdict(e)
+    if body.status not in apps_mod.STATUSES:
+        raise HTTPException(400, f"status must be one of {', '.join(apps_mod.STATUSES)}")
+    details = _job_details(body.job_id, body.company)
+    details.setdefault("company", body.company)
+    details.setdefault("title", body.title)
+    if body.resume:
+        details["resume"] = body.resume
+    with _apps() as con:
+        try:
+            row = apps_mod.record(con, body.url, body.status, body.note, **details)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if body.status != "saved":  # status.csv keeps the hourly search from showing it again
+        csv_status = apps_mod.CSV_STATUS.get(body.status, body.status)
+        append_status(body.url, row["company"], row["title"], csv_status, Paths.status,
+                      notes=body.note)
+    BUS.publish({"type": "applications_changed"})
+    return row
 
 
 @app.get("/api/applications")
-def applications() -> dict[str, Any]:
-    latest = read_status(Paths.status)
-    apps = sorted(latest.values(), key=lambda e: e.date, reverse=True)
-    due = follow_ups(latest, date.today())
-    return {"rows": [asdict(e) for e in apps], "follow_ups": [asdict(e) for e in due]}
+def applications(q: str = "", status: str = "", sort: str = "updated") -> dict[str, Any]:
+    with _apps() as con:
+        rows = apps_mod.listing(con, q, status, sort)
+        st = apps_mod.stats(con)
+    today = date.today().isoformat()
+    due = [r for r in rows if r["open"] and r["next_action"] and r["next_action"] <= today]
+    return {"rows": rows, "follow_ups": due, "stats": st,
+            "statuses": [{"id": s, "label": apps_mod.LABELS[s]} for s in apps_mod.STATUSES]}
+
+
+class AppIn(BaseModel):
+    url: str
+    company: str = ""
+    title: str = ""
+    status: str = "applied"
+    applied_on: str = ""
+    location: str = ""
+    salary: str = ""
+    notes: str = ""
+    portal_url: str = ""
+    jd: str = ""
+
+
+@app.post("/api/applications")
+def add_application(body: AppIn) -> dict[str, Any]:
+    """Add one you applied to outside Job Radar (LinkedIn, Naukri, a referral...)."""
+    extra = {k: v for k, v in body.model_dump().items()
+             if v and k not in ("url", "status", "applied_on")}
+    if body.jd:
+        extra["skills_required"] = apps_mod.skills_in(body.jd)
+    when = None
+    if body.applied_on:
+        try:
+            when = date.fromisoformat(body.applied_on[:10])
+        except ValueError as exc:
+            raise HTTPException(400, "applied_on must look like 2026-12-17") from exc
+    with _apps() as con:
+        try:
+            row = apps_mod.record(con, body.url, body.status, when=when, **extra)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if body.status != "saved":
+        append_status(body.url, row["company"], row["title"],
+                      apps_mod.CSV_STATUS.get(body.status, body.status), Paths.status,
+                      when=when)
+    BUS.publish({"type": "applications_changed"})
+    return row
+
+
+@app.get("/api/applications/export.xlsx")
+def export_applications() -> FileResponse:
+    with _apps() as con:
+        rows = apps_mod.listing(con, sort="applied")
+    path = Paths.home / "exports" / f"applications-{date.today().isoformat()}.xlsx"
+    apps_mod.export_xlsx(rows, path)
+    return FileResponse(path, filename=path.name, media_type=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+
+
+@app.get("/api/applications/{app_id}")
+def application(app_id: int) -> dict[str, Any]:
+    with _apps() as con:
+        try:
+            return apps_mod.get(con, app_id)
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+
+
+@app.patch("/api/applications/{app_id}")
+def edit_application(app_id: int, body: dict[str, Any]) -> dict[str, Any]:
+    with _apps() as con:
+        try:
+            before = apps_mod.get(con, app_id)
+            row = apps_mod.update(con, app_id, dict(body))
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if body.get("status") and body["status"] != before["status"] and body["status"] != "saved":
+        append_status(row["url"], row["company"], row["title"],
+                      apps_mod.CSV_STATUS.get(row["status"], row["status"]), Paths.status,
+                      notes=str(body.get("note") or ""))
+    BUS.publish({"type": "applications_changed"})
+    return row
+
+
+@app.delete("/api/applications/{app_id}")
+def delete_application(app_id: int) -> dict[str, Any]:
+    with _apps() as con:
+        apps_mod.delete(con, app_id)
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True}
 
 
 @app.get("/api/numbers")
@@ -775,8 +916,13 @@ def dashboard() -> dict[str, Any]:
     try:
         entries = read_entries(Paths.status)
         out["apps"] = asdict(week_stats(entries, date.today()))
-        out["follow_ups"] = [asdict(e) for e in follow_ups(read_status(Paths.status),
-                                                           date.today())]
+        today = date.today().isoformat()
+        with _apps() as con:
+            due = [a for a in apps_mod.listing(con, status="open", sort="next")
+                   if a["next_action"] and a["next_action"] <= today]
+        out["follow_ups"] = [{"url": a["url"], "title": a["title"], "company": a["company"],
+                              "date": (a["applied_on"] or "")[:10],
+                              "note": a["next_action_note"]} for a in due[:8]]
     except Exception as exc:  # noqa: BLE001
         errors.append(f"applications: {exc}")
     return out
@@ -850,11 +996,18 @@ def calendar_events(today: date | None = None) -> list[dict[str, Any]]:
         if d["last_date"] and d["status"] != "closed":
             evs.append({"date": d["last_date"], "title": d["name"], "kind": "drive",
                         "link": d["url"], "key": f"d{d['url']}", "status": d["status"]})
-    for e in follow_ups(read_status(Paths.status), today + timedelta(days=30)):
-        due = date.fromisoformat(e.date) + timedelta(days=7) if e.date else None
-        if due:
-            evs.append({"date": due.isoformat(), "title": f"Follow up: {e.title or e.company}",
-                        "kind": "followup", "link": e.url, "key": f"f{e.url}", "status": ""})
+    with _apps() as con:
+        for a in apps_mod.listing(con, status="open"):
+            if a["next_action"]:
+                evs.append({"date": a["next_action"], "kind": "followup", "link": a["url"],
+                            "title": f"{a['next_action_note'] or 'Next step'}: "
+                                     f"{a['title'] or a['company']}",
+                            "key": f"a{a['id']}", "status": a["status"]})
+        for a in apps_mod.listing(con, status="saved"):
+            if a["deadline"]:
+                evs.append({"date": a["deadline"], "kind": "drive", "link": a["url"],
+                            "title": f"Apply by: {a['title'] or a['company']}",
+                            "key": f"s{a['id']}", "status": "saved"})
     out = []
     for e in evs:
         try:

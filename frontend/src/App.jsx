@@ -11,7 +11,8 @@ import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
 import Dashboard from './Dashboard.jsx'
 import TopPicks from './TopPicks.jsx'
-import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
+import { NumbersTab } from './TrackTabs.jsx'
+import Applications from './Applications.jsx'
 import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
@@ -131,7 +132,7 @@ export default function App() {
           {page === 'picks' && <TopPicks go={go} />}
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
-          {page === 'apps' && <><PageHeader title="Applications" sub="Everything you applied to" /><ApplicationsTab meta={meta} /></>}
+          {page === 'apps' && <><PageHeader title="Applications" sub="Every job you applied to, with its full history" /><Applications /></>}
           {page === 'applykit' && <><PageHeader title="Apply kit & resumes" sub="Answers the autofill extension uses" /><ApplyTab /></>}
           {page === 'stats' && <><PageHeader title="Numbers" /><NumbersTab /></>}
           {page === 'profile' && <><PageHeader title="My profile" sub="Used to rank jobs and check government eligibility" /><ProfileTab meta={meta} onSaved={refresh} /></>}

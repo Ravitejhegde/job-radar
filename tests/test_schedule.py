@@ -23,7 +23,8 @@ def test_schedule_tick(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(api.Task, "start", lambda self: started.append(self.name))
     now = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
-    assert api.schedule_tick(now) == ["private_fetch", "govt_check", "drives_check"]  # never run before
+    # never run before
+    assert api.schedule_tick(now) == ["private_fetch", "govt_check", "drives_check"]
     home.save_meta(tmp_path, {"last_private_fetch": (now - timedelta(minutes=30)).isoformat(),
                               "last_govt_check": (now - timedelta(hours=7)).isoformat(),
                               "last_drives_check": (now - timedelta(hours=1)).isoformat()})

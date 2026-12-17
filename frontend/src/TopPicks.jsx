@@ -28,7 +28,7 @@ function MustApply({ rows, hasProfile, go, onMarked }) {
       <TaskButton name="private_fetch" label="Find new jobs now" /></div>
   )
   const mark = async (h, status) => {
-    await post('/api/status', { url: h.link, company: h.company, title: h.title, status })
+    await post('/api/status', { url: h.link, company: h.company, title: h.title, status, job_id: h.id })
     onMarked()
   }
   return (

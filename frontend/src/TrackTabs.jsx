@@ -1,44 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { get, post } from './api.js'
-
-export function ApplicationsTab({ meta }) {
-  const [data, setData] = useState(null)
-  const load = () => get('/api/applications').then(setData)
-  useEffect(() => { load() }, [])
-  if (!data) return <p>Loading…</p>
-  const change = async (e, status) => {
-    await post('/api/status', { url: e.url, company: e.company, title: e.title, status })
-    load()
-  }
-  return (
-    <div className="card">
-      {data.follow_ups.length > 0 && (
-        <div className="warn">
-          <b>Follow-ups due ({data.follow_ups.length})</b>
-          <ul>{data.follow_ups.map((f) => <li key={f.url}><a href={f.url} target="_blank" rel="noreferrer">{f.title || f.url}</a> - {f.company}, applied {f.date}</li>)}</ul>
-        </div>
-      )}
-      {data.rows.length === 0 ? <p>No applications yet. Mark jobs as applied in Private jobs.</p> : (
-        <table>
-          <thead><tr><th>Date</th><th>Job</th><th>Status</th></tr></thead>
-          <tbody>
-            {data.rows.map((e) => (
-              <tr key={e.url}>
-                <td>{e.date}</td>
-                <td><a href={e.url} target="_blank" rel="noreferrer"><b>{e.title || e.url}</b></a><div className="sub">{e.company}</div></td>
-                <td>
-                  <select value={e.status} onChange={(ev) => change(e, ev.target.value)}>
-                    {meta.options.statuses.map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-                  </select>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  )
-}
+import { get } from './api.js'
 
 export function NumbersTab() {
   const [data, setData] = useState(null)

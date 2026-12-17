@@ -1,0 +1,308 @@
+"""Application history: every job you applied to, with its full story.
+
+Kept in apps.db in your data home (backed up with everything else). Each application keeps the
+job's details as they were on the day you applied (title, company, location, skills, salary,
+the job description), which resume you sent, and a timeline of every status change.
+status.csv is still written too, so the hourly search keeps hiding jobs you already handled.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import re
+import sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from radar.me import KNOWN_SKILLS
+from radar.tracking import Entry, canonical_url
+
+STATUSES = ["saved", "applied", "assessment", "interview", "offer", "rejected", "withdrawn",
+            "not_interested"]
+OPEN = {"saved", "applied", "assessment", "interview"}
+REPLIED = {"assessment", "interview", "offer", "rejected"}
+LABELS = {"saved": "Saved", "applied": "Applied", "assessment": "Online test",
+          "interview": "Interview", "offer": "Offer", "rejected": "Rejected",
+          "withdrawn": "Withdrawn", "not_interested": "Not interested"}
+# status.csv knows fewer statuses; map the rest so older code keeps working.
+CSV_STATUS = {"saved": "applied", "assessment": "interview", "withdrawn": "not_interested"}
+
+FIELDS = ["url", "company", "title", "location", "source", "status", "applied_on", "deadline",
+          "next_action", "next_action_note", "resume", "salary", "skills_required",
+          "skills_matched", "contact", "referral", "portal_url", "notes", "jd", "job_id",
+          "experience", "work_mode"]
+EDITABLE = set(FIELDS) - {"url", "jd", "job_id"}
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS apps (
+  id INTEGER PRIMARY KEY,
+  key TEXT UNIQUE NOT NULL,
+  url TEXT NOT NULL,
+  company TEXT DEFAULT '', title TEXT DEFAULT '', location TEXT DEFAULT '',
+  source TEXT DEFAULT '', status TEXT DEFAULT 'applied',
+  applied_on TEXT DEFAULT '', deadline TEXT DEFAULT '',
+  next_action TEXT DEFAULT '', next_action_note TEXT DEFAULT '',
+  resume TEXT DEFAULT '', salary TEXT DEFAULT '',
+  skills_required TEXT DEFAULT '[]', skills_matched TEXT DEFAULT '[]',
+  contact TEXT DEFAULT '', referral TEXT DEFAULT '', portal_url TEXT DEFAULT '',
+  notes TEXT DEFAULT '', jd TEXT DEFAULT '', job_id INTEGER,
+  experience TEXT DEFAULT '', work_mode TEXT DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, status TEXT NOT NULL, note TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS events_app ON events(app_id);
+"""
+
+_SALARY = re.compile(r"(?:₹|rs\.?|inr)\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?"
+                     r"(?:\s*(?:-|to)\s*(?:₹|rs\.?|inr)?\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?)?|[\d.]+\s*(?:-|to)\s*[\d.]+\s*lpa|[\d.]+\s*lpa",
+                     re.I)
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.executescript(_SCHEMA)
+    return con
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def skills_in(text: str) -> list[str]:
+    """Known skills named in a job description, in a stable order."""
+    low = f" {(text or '').lower()} "
+    out: list[str] = []
+    for words in KNOWN_SKILLS.values():
+        for w in words:
+            short = rf"(?<![\w+#.]){re.escape(w)}(?=\s*(?:[,/;)]|and\b|or\b|\.(?:\s|$)|$))"
+            if w in ("c", "r", "go") and not re.search(short, low):
+                continue
+            if re.search(r"(?<![\w+#.])" + re.escape(w) + r"(?![\w+#])", low) and w not in out:
+                out.append(w)
+    return out
+
+
+def salary_in(text: str) -> str:
+    m = _SALARY.search(text or "")
+    return m.group(0).strip() if m else ""
+
+
+def _row(r: sqlite3.Row, events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    d = dict(r)
+    for k in ("skills_required", "skills_matched"):
+        try:
+            d[k] = json.loads(d[k] or "[]")
+        except ValueError:
+            d[k] = []
+    d["label"] = LABELS.get(d["status"], d["status"])
+    d["open"] = d["status"] in OPEN
+    try:
+        d["days"] = (date.today() - date.fromisoformat(d["applied_on"][:10])).days
+    except ValueError:
+        d["days"] = None
+    if events is not None:
+        d["events"] = events
+    return d
+
+
+def _clean(data: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in data.items():
+        if k not in FIELDS or v is None:
+            continue
+        if k in ("skills_required", "skills_matched"):
+            v = json.dumps([str(x) for x in (v if isinstance(v, list) else str(v).split(","))
+                            if str(x).strip()])
+        elif k == "job_id":
+            v = int(v) if str(v).isdigit() else None
+        else:
+            v = str(v).strip()
+        out[k] = v
+    if "status" in out and out["status"] not in STATUSES:
+        raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+    return out
+
+
+def find(con: sqlite3.Connection, url: str) -> dict[str, Any] | None:
+    r = con.execute("SELECT * FROM apps WHERE key = ?", (canonical_url(url),)).fetchone()
+    return _row(r) if r else None
+
+
+def record(con: sqlite3.Connection, url: str, status: str = "applied", note: str = "",
+           when: date | None = None, **details: Any) -> dict[str, Any]:
+    """Add an application or move an existing one to a new status (keeps the timeline)."""
+    if status not in STATUSES:
+        raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+    key = canonical_url(url)
+    if not key:
+        raise ValueError("a link is needed")
+    day = (when or date.today()).isoformat()
+    now = _now()
+    data = _clean(details)
+    old = con.execute("SELECT * FROM apps WHERE key = ?", (key,)).fetchone()
+    if old is None:
+        data.setdefault("applied_on", day if status != "saved" else "")
+        if status in ("applied", "saved"):
+            data.setdefault("next_action", (date.fromisoformat(day) + timedelta(days=7)).isoformat()
+                            if status == "applied" else "")
+            data.setdefault("next_action_note",
+                            "Follow up if no reply" if status == "applied" else "")
+        cols = ["key", "url", "status", "created_at", "updated_at", *data]
+        vals = [key, url, status, now, now, *data.values()]
+        cur = con.execute(f"INSERT INTO apps ({', '.join(cols)}) VALUES "
+                          f"({', '.join('?' * len(cols))})", vals)
+        app_id = cur.lastrowid
+    else:
+        app_id = old["id"]
+        # fill only what we did not know yet; never overwrite what you typed
+        upd = {k: v for k, v in data.items() if not old[k] or old[k] in ("[]",)}
+        if status not in ("saved", "not_interested") and not old["applied_on"]:
+            upd["applied_on"] = day
+        if status == "applied" and old["status"] == "saved":
+            upd["next_action"] = (date.fromisoformat(day) + timedelta(days=7)).isoformat()
+            upd["next_action_note"] = "Follow up if no reply"
+        if status not in OPEN:
+            upd["next_action"], upd["next_action_note"] = "", ""
+        upd.update(status=status, updated_at=now)
+        con.execute(f"UPDATE apps SET {', '.join(f'{k} = ?' for k in upd)} WHERE id = ?",
+                    [*upd.values(), app_id])
+        if old["status"] == status and not note:
+            con.commit()
+            return get(con, app_id)
+    con.execute("INSERT INTO events (app_id, at, status, note) VALUES (?, ?, ?, ?)",
+                (app_id, day if when else now, status, note))
+    con.commit()
+    return get(con, app_id)
+
+
+def get(con: sqlite3.Connection, app_id: int) -> dict[str, Any]:
+    r = con.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+    if r is None:
+        raise KeyError(app_id)
+    ev = [dict(e) for e in con.execute(
+        "SELECT at, status, note FROM events WHERE app_id = ? ORDER BY id", (app_id,))]
+    for e in ev:
+        e["label"] = LABELS.get(e["status"], e["status"])
+    return _row(r, ev)
+
+
+def update(con: sqlite3.Connection, app_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    get(con, app_id)
+    status = data.pop("status", None)
+    note = str(data.pop("note", "") or "")
+    upd = _clean({k: v for k, v in data.items() if k in EDITABLE})
+    if upd:
+        upd["updated_at"] = _now()
+        con.execute(f"UPDATE apps SET {', '.join(f'{k} = ?' for k in upd)} WHERE id = ?",
+                    [*upd.values(), app_id])
+        con.commit()
+    if status:
+        r = get(con, app_id)
+        return record(con, r["url"], status, note)
+    return get(con, app_id)
+
+
+def delete(con: sqlite3.Connection, app_id: int) -> None:
+    con.execute("DELETE FROM apps WHERE id = ?", (app_id,))
+    con.commit()
+
+
+def listing(con: sqlite3.Connection, q: str = "", status: str = "",
+            sort: str = "updated") -> list[dict[str, Any]]:
+    sql, args = "SELECT * FROM apps", []
+    where = []
+    if status == "open":
+        where.append(f"status IN ({', '.join('?' * len(OPEN))})")
+        args += sorted(OPEN)
+    elif status:
+        where.append("status = ?")
+        args.append(status)
+    if q:
+        where.append("(company LIKE ? OR title LIKE ? OR notes LIKE ? OR skills_required LIKE ?)")
+        args += [f"%{q}%"] * 4
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    order = {"updated": "updated_at DESC", "applied": "applied_on DESC, updated_at DESC",
+             "company": "company COLLATE NOCASE, title", "next": "CASE WHEN next_action = '' "
+             "THEN 1 ELSE 0 END, next_action"}.get(sort, "updated_at DESC")
+    return [_row(r) for r in con.execute(f"{sql} ORDER BY {order}", args)]
+
+
+def stats(con: sqlite3.Connection, today: date | None = None) -> dict[str, Any]:
+    today = today or date.today()
+    rows = listing(con)
+    counts = {s: 0 for s in STATUSES}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    sent = [r for r in rows if r["applied_on"]]
+    replied = [r for r in sent if r["status"] in REPLIED]
+    gaps = []
+    for r in replied:
+        ev = con.execute("SELECT MIN(at) FROM events WHERE app_id = ? AND status IN "
+                         "('assessment','interview','offer','rejected')", (r["id"],)).fetchone()[0]
+        with contextlib.suppress(TypeError, ValueError):
+            gaps.append((date.fromisoformat(ev[:10])
+                         - date.fromisoformat(r["applied_on"][:10])).days)
+    t = today.isoformat()
+    due = [r for r in rows if r["open"] and r["next_action"] and r["next_action"] <= t]
+    week = (today - timedelta(days=6)).isoformat()
+    return {"total": len(rows), "counts": counts, "sent": len(sent),
+            "reply_rate": round(100 * len(replied) / len(sent)) if sent else 0,
+            "avg_days_to_reply": round(sum(gaps) / len(gaps), 1) if gaps else None,
+            "due": len(due),
+            "this_week": sum(1 for r in sent if r["applied_on"] >= week)}
+
+
+def import_entries(con: sqlite3.Connection, entries: list[Entry]) -> int:
+    """Bring status.csv history in (once). Returns how many applications were added."""
+    added = 0
+    for e in entries:
+        st = e.status if e.status in STATUSES else "applied"
+        known = find(con, e.url)
+        try:
+            when = date.fromisoformat(e.date[:10])
+        except ValueError:
+            when = None
+        if known and known["status"] == st:
+            continue
+        record(con, e.url, st, e.notes, when=when, company=e.company, title=e.title)
+        added += 0 if known else 1
+    return added
+
+
+def export_xlsx(rows: list[dict[str, Any]], path: Path) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Applications"
+    cols = [("Company", "company", 22), ("Role", "title", 34), ("Status", "label", 14),
+            ("Applied on", "applied_on", 12), ("Days", "days", 6), ("Location", "location", 18),
+            ("Salary", "salary", 14), ("Skills required", "skills_required", 34),
+            ("Skills I have", "skills_matched", 26), ("Resume", "resume", 16),
+            ("Next step", "next_action", 12), ("Next step note", "next_action_note", 22),
+            ("Deadline", "deadline", 12), ("Contact", "contact", 18), ("Referral", "referral", 14),
+            ("Status page", "portal_url", 30), ("Job link", "url", 40), ("Notes", "notes", 40)]
+    ws.append([c[0] for c in cols])
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="2563EB")
+    for r in rows:
+        ws.append([", ".join(r[k]) if isinstance(r.get(k), list) else r.get(k) for _, k, _ in cols])
+    for i, (_, _, w) in enumerate(cols, 1):
+        ws.column_dimensions[ws.cell(1, i).column_letter].width = w
+    ws.freeze_panes = "C2"
+    ws.auto_filter.ref = ws.dimensions
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path

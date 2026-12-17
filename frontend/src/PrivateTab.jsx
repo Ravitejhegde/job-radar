@@ -172,7 +172,7 @@ function JobDrawer({ hit, ai, onClose, onMarked }) {
     get(`/api/private/job/${hit.id}`).then(setJob)
   }, [hit.id])
   const mark = async (status) => {
-    await post('/api/status', { url: hit.link, company: hit.company, title: hit.title, status })
+    await post('/api/status', { url: hit.link, company: hit.company, title: hit.title, status, job_id: hit.id })
     onMarked()
   }
   const checkFit = async () => {
@@ -188,6 +188,7 @@ function JobDrawer({ hit, ai, onClose, onMarked }) {
       <div className="row">
         <a className="button primary" href={hit.link} target="_blank" rel="noreferrer">Open job</a>
         <button onClick={() => mark('applied')}>Mark applied</button>
+        <button onClick={() => mark('saved')}>Save for later</button>
         <button onClick={() => mark('not_interested')}>Not interested</button>
       </div>
 

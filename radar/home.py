@@ -30,8 +30,9 @@ from pathlib import Path
 
 SCHEMA = 1  # bump with a migration in MIGRATIONS when the data layout changes
 KEEP = 30
-FILES = ("status.csv", "my_profile.json", "apply_kit.json", "settings.json", "meta.json")
-DBS = ("jobs.db", "govt.db")
+FILES = ("status.csv", "my_profile.json", "apply_kit.json", "settings.json", "meta.json",
+         "drives.json")
+DBS = ("jobs.db", "govt.db", "apps.db")
 
 
 def home() -> Path:
@@ -212,7 +213,9 @@ def backup(base: Path, reason: str = "daily") -> Path:
             src = base / name
             if src.is_file():
                 copy = Path(tmp) / name
-                with sqlite3.connect(src) as a, sqlite3.connect(copy) as b:
+                # closing(): on Windows an open connection would lock the temp file
+                with contextlib.closing(sqlite3.connect(src)) as a, \
+                        contextlib.closing(sqlite3.connect(copy)) as b:
                     a.backup(b)
                 z.write(copy, name)
         for name in FILES:

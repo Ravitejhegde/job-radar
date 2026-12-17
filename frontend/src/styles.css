@@ -285,3 +285,34 @@ tr.group-row td { background: var(--sunken); color: var(--muted); font-size: 12p
 .cal-legend { display: flex; gap: 8px; margin-top: 10px; }
 .cal-legend .cal-ev { display: inline-block; }
 @media (max-width: 900px) { .pick { grid-template-columns: 1fr; } .pick-rank { display: none; } .pick-side { justify-items: start; } }
+
+/* ---- Applications ---- */
+.pill.info { background: var(--accent-soft); color: var(--accent); }
+.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.toolbar .search { margin: 0; flex: 1 1 260px; max-width: 380px; }
+.toolbar select { width: auto; }
+.toolbar .spacer { flex: 1; }
+.segmented.small-seg { margin: 0; }
+.segmented.small-seg button { padding: 7px 12px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 14px; }
+.add-app { margin-bottom: 16px; }
+.card.inset { background: var(--sunken); box-shadow: none; padding: 12px 14px; margin: 14px 0; }
+.card.inset h3 { margin: 0 0 8px; font-size: 14px; }
+.stage-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.stage-row button { padding: 5px 10px; font-size: 13px; }
+.stage-row button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.app-detail h3 { font-size: 14px; margin: 18px 0 8px; }
+.app-detail .why { display: flex; flex-wrap: wrap; gap: 6px; }
+.timeline { list-style: none; padding: 0 0 0 14px; margin: 0; border-left: 2px solid var(--line); }
+.timeline li { position: relative; padding: 0 0 12px 10px; }
+.timeline li::before { content: ''; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+button.danger { color: var(--bad); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--sunken); }
+.board { display: grid; grid-template-columns: repeat(6, minmax(160px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.board-col { background: var(--sunken); border-radius: var(--radius); padding: 8px; min-height: 320px; border: 2px dashed transparent; }
+.board-col.over { border-color: var(--accent); }
+.board-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 8px; }
+.board-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; cursor: grab; font-size: 13px; }
+.board-card:hover { border-color: var(--accent); }
+.board-card b { display: block; font-size: 13.5px; }
