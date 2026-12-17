@@ -76,6 +76,7 @@ EXTRA_QUESTIONS: tuple[Question, ...] = (
              section=S_PREF),
     # eligibility / screening
     Question("age_18", "18 years or older?", "select", YN, section=S_SCREEN),
+    Question("us_citizen", "U.S. citizen / green card holder?", "select", NY, section=S_SCREEN),
     Question("bg_check_ok", "OK with a background check?", "select", YN, section=S_SCREEN),
     Question("drug_test_ok", "OK with a drug test?", "select", YN, section=S_SCREEN),
     Question("applied_before", "Applied here in the last 6 months?", "select", NY,
@@ -119,6 +120,8 @@ EXTRA_QUESTIONS: tuple[Question, ...] = (
 )
 
 FIRST_RULES: list[dict[str, object]] = [
+    {"key": "us_citizen", "match": [r"\bu\.?\s?s\.? citizen", r"citizen of the united states",
+                                    r"green card", r"u\.?s\.? (permanent resident|person)"]},
     # long answers first: their labels contain words like "company", "role", "project"
     {"key": "why_company", "match": [r"why (do you want to|would you like to|are you interested"
                                      r" in) (join|work)", r"why .*(company|us|organi[sz]ation)\??$",

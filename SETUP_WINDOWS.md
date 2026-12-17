@@ -173,3 +173,9 @@ The plan behind all this is in `docs/official-sources-plan.md`.
   career site ಗಳು ಮತ್ತು amazon.jobs (ಭಾರತದ ಕೆಲಸಗಳು ಮಾತ್ರ, ಕಳೆದ 7 ದಿನಗಳದ್ದು).
 - ಯಾವುದಾದರೂ site ವಿಳಾಸ ಬದಲಾಗಿದ್ದರೆ ಹುಡುಕಾಟದ output ನಲ್ಲಿ "failed" ಎಂದು ಕಾಣುತ್ತದೆ. ಆ ಸಾಲನ್ನು
   `official_boards.yaml` ನಲ್ಲಿ ಸರಿಪಡಿಸಿ ಅಥವಾ ಅಳಿಸಿ.
+
+## v6.8: "Search and Select" dropdowns
+
+- Extension 1.3.0 ಈಗ Darwinbox ಮತ್ತು ಇತರ ಸೈಟ್‌ಗಳ "Search and Select" ರೀತಿಯ dropdown ಗಳನ್ನೂ ತುಂಬುತ್ತದೆ
+  (ತೆರೆದು, ಉತ್ತರ ಟೈಪ್ ಮಾಡಿ, ಸರಿಯಾದ ಆಯ್ಕೆ ಒತ್ತುತ್ತದೆ). Expected salary ಗೆ Apply kit ನ "Expected CTC" ಬೇಕು.
+- ಅಪ್‌ಡೇಟ್ ನಂತರ `chrome://extensions` ನಲ್ಲಿ reload ಬಾಣ ಒತ್ತಿ.

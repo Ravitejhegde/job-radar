@@ -13,6 +13,7 @@ export function pageInfo() {
   else if (/smartrecruiters\.com$/.test(host) && path[0]) company = path[0]
   else if (/workable\.com$/.test(host) && path[0]) company = path[0]
   else if (/myworkdayjobs\.com$/.test(host)) company = host.split('.')[0]
+  else if (/darwinbox\.(com|in)$/.test(host)) company = host.split('.')[0].replace(/(global|careers|jobs)$/, '')
   const isIp = /^[\d.]+$|^localhost$/.test(host)
   company = company || meta('og:site_name') || (isIp ? '' : host.replace(/^(www|careers|jobs|apply)\./, '').split('.')[0])
   company = decodeURIComponent(company).replace(/[-_]+/g, ' ').trim()
@@ -23,7 +24,7 @@ export function pageInfo() {
 }
 
 // Fill every field we can. Never clicks a button and never ticks consent boxes.
-export function fillPage(data, opts) {
+export async function fillPage(data, opts) {
   const V = data.values || {}
   const norm = (s) => (s || '').replace(/[*:]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
   const never = (data.never || []).map((p) => new RegExp(p, 'i'))
@@ -142,6 +143,11 @@ export function fillPage(data, opts) {
       const m = v.match(/(\d{4})-(\d{2})-(\d{2})/)
       return m ? m[0] : ''
     }
+    const q0 = describe(el).q
+    if ((key === 'expected_ctc' || key === 'current_ctc') && /^\d+(\.\d+)?$/.test(v.trim()) && +v < 200 && !/lakh|lpa|\bl\b|in lacs?/.test(q0)) {
+      // the kit keeps lakh per year; a form without "lakh"/"LPA" in the question wants rupees
+      return el.type === 'number' || /inr|rupee|₹|per annum|annual/.test(q0) ? String(Math.round(+v * 100000)) : `${v} LPA`
+    }
     if (el.type === 'number') { const n = v.match(/\d+(\.\d+)?/); return n ? n[0] : '' }
     if (key === 'phone' && el.type === 'tel' && !/code/.test(describe(el).q)) {
       const ml = el.maxLength > 0 ? el.maxLength : 0
@@ -220,6 +226,10 @@ export function fillPage(data, opts) {
       }
       continue
     }
+    // the search box of a custom dropdown is handled below, by picking an option
+    if (el.tagName === 'INPUT' && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete')
+      || /^(search and select|select|select an option|choose|please select|--\s*select\s*--)\.*$/i.test((el.placeholder || '').trim())
+      || el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [aria-haspopup=listbox]'))) continue
     const d = describe(el)
     const key = keyFor(d.q, d.attrs)
     if (key === 'NEVER') { result.skipped.push(d.q.slice(0, 80)); continue }
@@ -244,6 +254,103 @@ export function fillPage(data, opts) {
     mark(el, '#1f8a4c')
     result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
   }
+
+  // Custom "Search and Select" dropdowns (Darwinbox, ng-select, react-select, select2, MUI,
+  // Workday): open, type the answer, click the best option. One at a time.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
+  const press = (el) => {
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }))
+    }
+  }
+  const PLACEHOLDER = /^(search and select|select|select an option|select one|choose|choose an option|please select|--\s*select\s*--|search|type to search)\.*$/i
+  const CONTROL = '.ng-select, .select2-container, .select2-selection, [class*="select__control"], [class*="Select-control"], .MuiAutocomplete-root, [data-automation-id="selectWidget"], [role=combobox], [aria-haspopup=listbox], [class*="dropdown"][class*="select"], [class*="searchable"], [class*="multiselect"]'
+  const OPTION = '[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"]:not([class*="options"]), .dropdown-item, mat-option, li[class*="option"], [class*="list-item"][class*="option"], .mat-option'
+  const filledText = (ctrl) => {
+    const v = ctrl.querySelector?.('.ng-value, [class*="singleValue"], [class*="single-value"], .select2-selection__rendered, [class*="selected-value"], [class*="selectedValue"]')
+    const t = norm(v ? textOf(v) : '')
+    if (t && !PLACEHOLDER.test(t)) return t
+    const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector?.('input:not([type=hidden])')
+    if (inp && inp.value && !PLACEHOLDER.test(inp.value.trim())) return inp.value
+    return ''
+  }
+  const controls = []
+  const seenCtrl = new Set()
+  const cands = [...document.querySelectorAll(CONTROL), ...[...document.querySelectorAll('input[placeholder]')].filter((i) => PLACEHOLDER.test((i.placeholder || '').trim()))]
+  for (let el of cands) {
+    if (el.closest('select') || el.tagName === 'SELECT' || el.type === 'hidden') continue
+    const outer = el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root') || el
+    if (seenCtrl.has(outer) || [...seenCtrl].some((c) => c.contains(outer) || outer.contains(c))) continue
+    if (!shown(outer)) continue
+    seenCtrl.add(outer)
+    controls.push(outer)
+  }
+  for (const ctrl of controls) {
+    if (filledText(ctrl)) continue
+    const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
+    const strip = (t) => norm((t || '').replace(/search and select|please select|select an option|type to search|\brequired\b|[^\p{L}\p{N}?.,()/'&\- ]+/giu, ' '))
+    const d = describe(inp || ctrl)
+    let q = strip(inp ? ownLabel(inp) : '') || strip(ctrl.getAttribute('aria-label')) || strip(byIds(ctrl.getAttribute('aria-labelledby')))
+    if (!/[a-z]{3}/.test(q)) {
+      // walk up to the block that holds the question text, skipping placeholder-only text
+      q = ''
+      let node = ctrl.parentElement
+      for (let i = 0; i < 7 && node && !q; i++, node = node.parentElement) {
+        const t = strip(textOf(node))
+        if (/[a-z]{3}/.test(t) && t.length < 400) q = t
+        if (node.querySelectorAll('input,select,textarea').length > 6) break
+      }
+    }
+    const key = keyFor(q, d.attrs)
+    if (key === 'NEVER') { result.skipped.push(q.slice(0, 80)); continue }
+    const want = (key && V[key]) || bankAnswer(q)
+    if (!want) { if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') } continue }
+    ctrl.scrollIntoView({ block: 'center' })
+    const before = new Set(document.querySelectorAll(OPTION))
+    press(inp || ctrl)
+    if (inp) inp.focus()
+    await sleep(350)
+    const typeIn = (document.activeElement && document.activeElement.tagName === 'INPUT' && !document.activeElement.readOnly) ? document.activeElement : (inp && !inp.readOnly ? inp : null)
+    const typed = String(want).split(/\s+/)[0].slice(0, 20)
+    const setText = (t) => {
+      if (!typeIn) return
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      setter.call(typeIn, t)
+      typeIn.dispatchEvent(new Event('input', { bubbles: true }))
+      typeIn.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: t.slice(-1) || 'a' }))
+    }
+    const pick = () => {
+      let best = null, score = 0
+      for (const o of document.querySelectorAll(OPTION)) {
+        if (!shown(o) || o.closest('select') || o.getAttribute('aria-disabled') === 'true') continue
+        const s = optionScore(textOf(o), want)
+        if (s > score) { score = s; best = o }
+      }
+      return score >= 60 ? best : null
+    }
+    let opt = null
+    for (const attempt of [typed, '']) {
+      if (typeIn) { setText(attempt); await sleep(600) }
+      for (let i = 0; i < 6 && !opt; i++) { opt = pick(); if (!opt) await sleep(250) }
+      if (opt || !typeIn) break
+    }
+    if (opt) {
+      opt.scrollIntoView({ block: 'nearest' })
+      press(opt)
+      await sleep(300)
+      mark(ctrl, '#1f8a4c')
+      result.filled.push({ label: q.slice(0, 80), key: key || 'answer bank' })
+    } else {
+      if (typeIn) setText('')
+      const esc = document.activeElement || document.body
+      esc.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      await sleep(150)
+      result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f')
+    }
+    void before
+  }
   } finally { window.__jrFilling = false }
   // Watch mode (opened from Job Radar): fill the next steps of multi-page forms too, and learn
   // the answers you type yourself. Runs once per page; stops after 45 minutes.
@@ -261,13 +368,12 @@ export function fillPage(data, opts) {
           .filter((el) => !el.dataset.jrSeen)
         if (!empty.length) return
         busy = true
-        try {
-          const again = self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume })
+        self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume }).then((again) => {
           if (again.filled.length || again.resume) {
             try { chrome.runtime.sendMessage({ type: 'jr-filled', n: again.filled.length }) } catch (e) {}
           }
           if (again.resume) result.resume = again.resume
-        } finally { busy = false }
+        }).catch(() => {}).finally(() => { busy = false })
       }, 900)
     })
     obs.observe(document.body, { childList: true, subtree: true })
