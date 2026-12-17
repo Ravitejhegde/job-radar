@@ -245,6 +245,40 @@ class JSearchConfig(_Strict):
     max_calls_per_day: int = 6  # the app fetches hourly; 6 a day stays under the free 200 a month
 
 
+class BlogsConfig(_Strict):
+    """Fresher job blogs read from their RSS feeds. A feed that fails shows in the health lines."""
+
+    enabled: bool = True
+    feeds: list[str] = Field(default_factory=lambda: [
+        "https://www.offcampusjobs4u.com/feed/",
+        "https://freshershunt.in/feed/",
+        "https://www.freshersnow.com/feed/",
+        "https://fresherstech.com/feed/",
+        "https://www.enggwave.com/feed/",
+    ])
+
+
+class BraveConfig(_Strict):
+    """Brave Search API (BRAVE_API_KEY): ATS job pages posted in the last day."""
+
+    enabled: bool = True
+    freshness: str = "pd"  # pd = past day, pw = past week
+    queries: list[str] = Field(default_factory=lambda: [
+        'site:jobs.lever.co India (fresher OR "new grad" OR "0-1 years" OR graduate)',
+        'site:boards.greenhouse.io OR site:job-boards.greenhouse.io (Bengaluru OR Bangalore OR Hyderabad) (graduate OR fresher OR "entry level")',
+        'site:myworkdayjobs.com India (graduate OR fresher OR trainee OR "0-1 years")',
+        'site:jobs.ashbyhq.com India ("new grad" OR fresher OR graduate)',
+        'site:apply.workable.com India (fresher OR graduate OR trainee)',
+        'site:jobs.smartrecruiters.com India (fresher OR graduate OR trainee)',
+        'site:darwinbox.in (fresher OR "0-1 years" OR trainee) software',
+        'site:keka.com careers (fresher OR "0-1 years") developer',
+        'site:myworkdayjobs.com (Bengaluru OR Hyderabad) "associate software engineer"',
+        'site:jobs.lever.co (Bengaluru OR Bangalore) (associate OR junior) engineer',
+    ])
+    max_calls_per_run: int = 3
+    max_calls_per_day: int = 30  # the free monthly credit is about 1,000 searches
+
+
 class EmailConfig(_Strict):
     enabled: bool = True
     max_jobs_in_body: int = 25
@@ -288,6 +322,8 @@ class Config(_Strict):
     adzuna: AdzunaConfig = Field(default_factory=AdzunaConfig)
     jsearch: JSearchConfig = Field(default_factory=JSearchConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
+    blogs: BlogsConfig = Field(default_factory=BlogsConfig)
+    brave: BraveConfig = Field(default_factory=BraveConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
     screening: ScreeningConfig = Field(default_factory=ScreeningConfig)
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)

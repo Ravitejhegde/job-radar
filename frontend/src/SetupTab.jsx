@@ -56,6 +56,7 @@ export default function SetupTab({ onChanged }) {
           </div>
         )}
       </section>
+      <SourceKeys />
       <ScheduleCard />
       <DataCard />
       <section className="card">
@@ -100,6 +101,43 @@ function KeyForm({ current, onSaved }) {
       </Field>
       <div><button className="primary" disabled={!key.trim()}>Save key</button> <span className="note">{msg}</span></div>
     </form>
+  )
+}
+
+const SOURCE_KEYS = [
+  ['BRAVE_API_KEY', 'Brave Search API key', 'Finds fresher jobs on company ATS sites posted today. Free monthly credit at api-dashboard.search.brave.com (set a usage limit of $5).'],
+  ['RAPIDAPI_KEY', 'RapidAPI key (JSearch)', 'Google for Jobs results. Free plan: 200 a month.'],
+  ['ADZUNA_APP_ID', 'Adzuna app id', 'Free at developer.adzuna.com'],
+  ['ADZUNA_APP_KEY', 'Adzuna app key', ''],
+  ['GMAIL_ADDRESS', 'Gmail address for job alerts', 'Alerts from LinkedIn, Naukri, Indeed, Foundit, Internshala and others are read from here.'],
+  ['GMAIL_APP_PASSWORD', 'Gmail app password', 'myaccount.google.com → Security → App passwords (needs 2-step verification).'],
+]
+
+function SourceKeys() {
+  const [st, setSt] = useState(null)
+  const [vals, setVals] = useState({})
+  const [msg, setMsg] = useState('')
+  const load = () => get('/api/sources/keys').then(setSt).catch(() => {})
+  useEffect(() => { load() }, [])
+  const save = async (e) => {
+    e.preventDefault()
+    const values = Object.fromEntries(Object.entries(vals).filter(([, v]) => v.trim()))
+    try { const r = await post('/api/sources/keys', { values }); setVals({}); setMsg('Saved in ' + r.file + '. Used from the next search.'); load() } catch (err) { setMsg(err.message) }
+  }
+  if (!st) return null
+  return (
+    <section className="card">
+      <h3>Job sources (more jobs every day)</h3>
+      <p className="sub">Keys are saved only on this PC, in your data folder. Used today: Brave {st.used_today.brave}, JSearch {st.used_today.jsearch}, Adzuna {st.used_today.adzuna}.</p>
+      <form className="grid" onSubmit={save}>
+        {SOURCE_KEYS.map(([k, label, hint]) => (
+          <Field key={k} label={<>{label} {st.keys[k]?.set ? <span className="pill good">set {st.keys[k].hint}</span> : <span className="pill neutral">not set</span>}</>} hint={hint}>
+            <input type={/PASSWORD|KEY/.test(k) ? 'password' : 'text'} autoComplete="off" value={vals[k] || ''} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} placeholder={st.keys[k]?.set ? 'Leave empty to keep' : ''} />
+          </Field>
+        ))}
+        <div><button className="primary" disabled={!Object.values(vals).some((v) => v.trim())}>Save</button> <span className="note">{msg}</span></div>
+      </form>
+    </section>
   )
 }
 

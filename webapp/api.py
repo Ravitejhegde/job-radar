@@ -1250,6 +1250,33 @@ class KeyIn(BaseModel):
     models: str | None = None
 
 
+@app.get("/api/sources/keys")
+def source_keys() -> dict[str, Any]:
+    """Which job-source keys are set (values never returned, only a short hint)."""
+    from radar import quota
+
+    _env()
+    out = {}
+    for k in envfile.SOURCE_KEYS:
+        v = os.environ.get(k, "").strip()
+        out[k] = {"set": bool(v), "hint": (v[:3] + "…" + v[-2:]) if len(v) > 8 and k != "GMAIL_APP_PASSWORD" else ("set" if v else "")}
+    used = {n: quota.remaining(n, 10**6) for n in ("brave", "jsearch", "adzuna")}
+    return {"keys": out, "used_today": {n: 10**6 - left for n, left in used.items()}}
+
+
+class SourceKeysIn(BaseModel):
+    values: dict[str, str]
+
+
+@app.post("/api/sources/keys")
+def save_source_keys(body: SourceKeysIn) -> dict[str, Any]:
+    try:
+        path = envfile.save_values(Paths.home, body.values)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "file": str(path)}
+
+
 @app.post("/api/ai/key")
 def ai_key(body: KeyIn) -> dict[str, Any]:
     """Save the key from the Settings page into the data home .env (never sent anywhere else)."""

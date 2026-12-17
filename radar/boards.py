@@ -98,6 +98,17 @@ def ensure_boards(cfg: Config, out: Path, companies_file: Path, discover=None,  
                 if ats in boards and (ats, slug) not in seen:
                     seen.add((ats, slug))
                     boards[ats].append(Board(slug=slug, name=name))
+    # Boards the Brave search found (found_boards.json in your data home)
+    try:
+        from radar.fetch import found_boards_file
+
+        extra = json.loads(found_boards_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError, ImportError):
+        extra = {}
+    for ats, slugs in (extra or {}).items():
+        if ats in boards and not getattr(have, ats):
+            known = {b.slug for b in boards[ats]}
+            boards[ats] += [Board(slug=s, name=n) for s, n in slugs.items() if s not in known]
     off = official_boards(official)
     for f in type(off).model_fields:
         if not getattr(have, f):  # your own list for this ATS wins

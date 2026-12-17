@@ -160,3 +160,19 @@ def test_today_list(client):
     r2 = client.post("/api/today", json={"hours": 24}).json()
     assert r2["summary"]["applied_today"] == 1
     assert next(h for h in r2["hits"] if h["id"] == first["id"])["applied"]
+
+
+def test_source_keys(client, monkeypatch):
+    for k in ("BRAVE_API_KEY", "GMAIL_APP_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("JOBRADAR_HOME", str(api.Paths.home))
+    api.Paths.home.mkdir(parents=True, exist_ok=True)
+    assert not client.get("/api/sources/keys").json()["keys"]["BRAVE_API_KEY"]["set"]
+    r = client.post("/api/sources/keys", json={"values": {"BRAVE_API_KEY": "BSAabcdef123456",
+                                                          "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop"}})
+    assert r.status_code == 200
+    env = (api.Paths.home / ".env").read_text()
+    assert "BRAVE_API_KEY=BSAabcdef123456" in env and "GMAIL_APP_PASSWORD=abcdefghijklmnop" in env
+    k = client.get("/api/sources/keys").json()["keys"]
+    assert k["BRAVE_API_KEY"]["set"] and "abcdef" not in k["BRAVE_API_KEY"]["hint"]
+    assert client.post("/api/sources/keys", json={"values": {"PATH": "x"}}).status_code == 400

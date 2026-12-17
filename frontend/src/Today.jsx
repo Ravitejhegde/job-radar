@@ -120,9 +120,9 @@ export default function Today({ meta, go }) {
         )}
         {s && s.main < target && (
           <div className="notice">
-            Only {s.main} of your {target} today. To get more: try 48 hours, turn on job-alert emails
-            (LinkedIn, Naukri, Indeed, Foundit, Internshala with "fresher" or "0 years") in Settings, and add
-            RapidAPI and Adzuna keys. The list also shows {s.check} jobs below that do not state experience.
+            Only {s.main} of your {target} today. To get more: try 48 hours, and in <a href="#/setup">Settings → Job sources</a> add
+            your Brave key (company ATS pages posted today), Gmail app password (alerts from LinkedIn, Naukri, Indeed,
+            Foundit, Internshala) and the RapidAPI and Adzuna keys. {s.check} more jobs below do not state experience.
           </div>
         )}
       </div>

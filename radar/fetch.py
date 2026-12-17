@@ -11,8 +11,14 @@ from radar import quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
-from radar.sources import ATS_ADAPTERS, adzuna, jsearch, smartrecruiters
+from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters
 from radar.sources.base import SourceError, SourceResult
+
+
+def found_boards_file():  # noqa: ANN201
+    from radar.home import home
+
+    return home() / "found_boards.json"
 
 
 def make_client(cfg: Config) -> httpx.AsyncClient:
@@ -65,6 +71,24 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 got = [SourceResult(mod.NAME, "all", error=f"unexpected {exc}")]
             quota.spend(mod.NAME, sum(r.calls for r in got))
             results.extend(got)
+        if cfg.blogs.enabled and cfg.blogs.feeds:
+            try:
+                results.extend(await blogs.fetch_all(client, cfg.blogs.feeds))
+            except Exception as exc:  # noqa: BLE001
+                results.append(SourceResult(blogs.NAME, "all", error=f"unexpected {exc}"))
+        if cfg.brave.enabled:
+            left = quota.remaining(brave.NAME, cfg.brave.max_calls_per_day)
+            if left <= 0:
+                results.append(SourceResult(brave.NAME, "all", error="daily budget used"))
+            else:
+                capped = cfg.brave.model_copy(
+                    update={"max_calls_per_run": min(cfg.brave.max_calls_per_run, left)})
+                try:
+                    got = await brave.fetch_all(client, capped, boards_file=found_boards_file())
+                except Exception as exc:  # noqa: BLE001
+                    got = [SourceResult(brave.NAME, "all", error=f"unexpected {exc}")]
+                quota.spend(brave.NAME, sum(r.calls for r in got))
+                results.extend(got)
         return results
     finally:
         if own_client:

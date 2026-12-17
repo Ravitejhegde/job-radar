@@ -139,6 +139,33 @@ def save_key(data_home: Path, key: str, models: str | None = None) -> Path:
     return path
 
 
+SOURCE_KEYS = ("BRAVE_API_KEY", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY",
+               "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD")
+
+
+def save_values(data_home: Path, values: dict[str, str]) -> Path:
+    """Write job-source keys into the data home .env, keeping its other lines. An empty value
+    removes that line."""
+    path = data_home / ".env"
+    lines = read_file(path).values if path.is_file() else {}
+    for k, v in values.items():
+        if k not in SOURCE_KEYS:
+            raise ValueError(f"unknown setting {k}")
+        v = (v or "").strip().strip('"').strip("'")
+        if k == "GMAIL_APP_PASSWORD":
+            v = v.replace(" ", "")
+        if re.search(r"\s", v):
+            raise ValueError(f"{k} must not contain spaces or line breaks")
+        if v:
+            lines[k] = v
+            os.environ[k] = v
+        else:
+            lines.pop(k, None)
+            os.environ.pop(k, None)
+    path.write_text("".join(f"{k}={v}\n" for k, v in lines.items()), encoding="utf-8")
+    return path
+
+
 def diagnose(root: Path, data_home: Path | None = None) -> dict[str, object]:
     before = os.environ.get(KEY, "")
     r = load(root, data_home=data_home)
