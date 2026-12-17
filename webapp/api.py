@@ -16,11 +16,14 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from radar import ai
+from radar import applykit as kit_mod
 from radar.govt import all_notices, check, connect, source_checks
 from radar.main import _load_dotenv, split_tracked
 from radar.me import (
@@ -59,12 +62,18 @@ class Paths:
     govt_db: Path = ROOT / "data" / "govt.db"
     status: Path = ROOT / "status.csv"
     profile: Path = ROOT / "data" / "my_profile.json"
+    data: Path = ROOT / "data"
 
 
 CITY_KEY = {c: c.lower().replace("delhi ncr", "delhi") for c in CITY_OPTIONS}
 CITY_NAME = {v: k for k, v in CITY_KEY.items()}
 
 app = FastAPI(title="Job Radar", docs_url="/api/docs", openapi_url="/api/openapi.json")
+# Only this PC: refuse other host names (protects against DNS-rebinding pages), and let only
+# browser extensions (your Job Radar autofill extension) call the API from another origin.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome|moz)-extension://[a-z0-9-]+$",
+                   allow_methods=["*"], allow_headers=["*"])
 
 
 def _env() -> None:
@@ -355,6 +364,150 @@ def numbers() -> dict[str, Any]:
     entries = read_entries(Paths.status)
     w = week_stats(entries, date.today())
     return {"week": asdict(w), "weekly": weekly_counts(entries, date.today())}
+
+
+# ---------------------------------------------------------------- apply kit and resumes
+
+
+class KitIn(BaseModel):
+    answers: dict[str, str] = {}
+    bank: list[kit_mod.BankItem] = []
+    cover_letter: str = ""
+
+
+@app.get("/api/apply/kit")
+def get_kit() -> dict[str, Any]:
+    k = kit_mod.load_kit(Paths.data)
+    return {"questions": [asdict(q) for q in kit_mod.APPLY_QUESTIONS],
+            "answers": k.answers, "bank": [b.model_dump() for b in k.bank],
+            "cover_letter": k.cover_letter,
+            "suggested": kit_mod.prefill(load_profile(Paths.profile))}
+
+
+@app.post("/api/apply/kit")
+def post_kit(body: KitIn) -> dict[str, Any]:
+    k = kit_mod.ApplyKit(answers={k: str(v) for k, v in body.answers.items()},
+                         bank=[b for b in body.bank if b.answer.strip() and b.match],
+                         cover_letter=body.cover_letter)
+    kit_mod.save_kit(k, Paths.data)
+    return {"ok": True, "updated_at": k.updated_at}
+
+
+@app.get("/api/apply/fill")
+def fill_data() -> dict[str, Any]:
+    """Everything the extension needs to fill a form."""
+    _env()
+    k = kit_mod.load_kit(Paths.data)
+    return {"values": kit_mod.values(k, load_profile(Paths.profile)),
+            "rules": kit_mod.RULES, "never": kit_mod.NEVER,
+            "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured()}
+
+
+class DraftIn(BaseModel):
+    questions: list[str]
+    company: str = ""
+    title: str = ""
+    page_text: str = ""
+
+
+@app.post("/api/apply/draft")
+def draft(body: DraftIn) -> dict[str, Any]:
+    _env()
+    try:
+        d = kit_mod.draft_answers(body.questions, body.company, body.title, body.page_text,
+                                  load_profile(Paths.profile))
+    except ai.AIUnavailable as exc:
+        raise HTTPException(503, f"AI not available: {str(exc)[:200]}") from exc
+    return d.model_dump()
+
+
+@app.get("/api/resumes")
+def resumes() -> dict[str, Any]:
+    return kit_mod.load_resumes(Paths.data).model_dump()
+
+
+class ResumeIn(BaseModel):
+    name: str
+    filename: str
+    data: str  # base64
+    keywords: list[str] = []
+
+
+@app.post("/api/resumes")
+def add_resume(body: ResumeIn) -> dict[str, Any]:
+    try:
+        return kit_mod.add_resume(body.name, body.filename, body.data, body.keywords,
+                                  Paths.data).model_dump()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+class ResumeEdit(BaseModel):
+    name: str | None = None
+    keywords: list[str] | None = None
+    default: bool | None = None
+
+
+@app.patch("/api/resumes/{rid}")
+def edit_resume(rid: str, body: ResumeEdit) -> dict[str, Any]:
+    idx = kit_mod.load_resumes(Paths.data)
+    r = next((x for x in idx.resumes if x.id == rid), None)
+    if not r:
+        raise HTTPException(404, "resume not found")
+    if body.name is not None:
+        r.name = body.name.strip() or r.name
+    if body.keywords is not None:
+        r.keywords = [k.strip().lower() for k in body.keywords if k.strip()]
+    if body.default:
+        for x in idx.resumes:
+            x.default = x.id == rid
+    kit_mod.save_resumes(idx, Paths.data)
+    return r.model_dump()
+
+
+@app.delete("/api/resumes/{rid}")
+def delete_resume(rid: str) -> dict[str, Any]:
+    idx = kit_mod.load_resumes(Paths.data)
+    r = next((x for x in idx.resumes if x.id == rid), None)
+    if not r:
+        raise HTTPException(404, "resume not found")
+    idx.resumes = [x for x in idx.resumes if x.id != rid]
+    idx.by_company = {k: v for k, v in idx.by_company.items() if v != rid}
+    (kit_mod.resume_dir(Paths.data) / r.filename).unlink(missing_ok=True)
+    kit_mod.save_resumes(idx, Paths.data)
+    return {"ok": True}
+
+
+@app.get("/api/resumes/{rid}/file")
+def resume_download(rid: str) -> FileResponse:
+    try:
+        r, path = kit_mod.resume_file(rid, Paths.data)
+    except KeyError as exc:
+        raise HTTPException(404, "resume not found") from exc
+    if not path.exists():
+        raise HTTPException(404, "file missing")
+    return FileResponse(path, filename=r.filename)
+
+
+class SuggestIn(BaseModel):
+    company: str = ""
+    text: str = ""
+
+
+@app.post("/api/resumes/suggest")
+def suggest(body: SuggestIn) -> dict[str, Any]:
+    return kit_mod.suggest_resume(body.company, body.text, Paths.data)
+
+
+class RememberIn(BaseModel):
+    company: str
+    id: str
+
+
+@app.post("/api/resumes/remember")
+def remember(body: RememberIn) -> dict[str, Any]:
+    kit_mod.remember_resume(body.company, body.id, Paths.data)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- frontend

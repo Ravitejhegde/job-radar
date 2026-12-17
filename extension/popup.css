@@ -1,0 +1,18 @@
+body { font: 13px system-ui, sans-serif; width: 340px; margin: 0; padding: 12px; color: #1d2433; }
+header { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 15px; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #eee; }
+.pill.on { background: #dff3e6; color: #1f6b3d; }
+.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.row label { width: 64px; color: #555; }
+.row input, .row select { flex: 1; padding: 5px; border: 1px solid #ccd; border-radius: 6px; }
+button { width: 100%; margin-top: 8px; padding: 8px; border-radius: 8px; border: 1px solid #ccd; background: #fff; cursor: pointer; }
+button.primary { background: #2f6fde; color: #fff; border: none; font-weight: 600; }
+button:disabled { opacity: .6; }
+.check { display: block; margin: 8px 0 0; color: #444; }
+.muted { color: #666; font-size: 12px; }
+.small { font-size: 11px; }
+.warn { background: #fff4e5; border: 1px solid #f0c27a; padding: 10px; border-radius: 8px; }
+#result { margin-top: 10px; }
+#result ul { margin: 4px 0; padding-left: 18px; max-height: 120px; overflow: auto; }
+.ok { color: #1f6b3d; font-weight: 600; }
+.err { color: #b42318; }

@@ -1,7 +1,55 @@
 # Job Radar on Windows / ವಿಂಡೋಸ್‌ನಲ್ಲಿ Job Radar
 
-Version 3: a web app in your browser (React frontend + Python API). No Streamlit and no Node.js
-needed: the frontend is already built inside `webapp/static`.
+Version 4: a web app in your browser (React frontend + Python API) plus a Chrome/Edge extension
+that autofills job application forms. No Streamlit and no Node.js needed.
+
+## v4: ಹೊಸದು ಏನು (What's new)
+
+- **4. Apply kit** ಟ್ಯಾಬ್: ಅರ್ಜಿ ಫಾರ್ಮ್‌ಗಳಲ್ಲಿ ಕೇಳುವ ~65 ಸಾಮಾನ್ಯ ಉತ್ತರಗಳು (ಹೆಸರು, ಫೋನ್, CTC, notice period,
+  relocation, ಪದವಿ ವರ್ಷ, ಲಿಂಗ, "How did you hear" ...), ಉತ್ತರ ಬ್ಯಾಂಕ್, cover letter template.
+  ನಿಮ್ಮ ಪ್ರೊಫೈಲ್‌ನಿಂದ ಸಲಹೆಗಳು ಬೂದು ಬಣ್ಣದಲ್ಲಿ ಬರುತ್ತವೆ. ಎಲ್ಲವೂ ನಿಮ್ಮ PC ಯ `data/` ನಲ್ಲಿ ಮಾತ್ರ.
+- **My resumes**: ಹಲವು resume ಗಳು (Backend, Frontend, Data ...), ಪ್ರತಿಯೊಂದಕ್ಕೂ keywords. ಕಂಪನಿಗೆ
+  ತಕ್ಕ resume ಅನ್ನು extension ತಾನಾಗಿ ಸೂಚಿಸುತ್ತದೆ ಮತ್ತು ಆ ಕಂಪನಿಗೆ ನೀವು ಬಳಸಿದ್ದನ್ನು ನೆನಪಿಟ್ಟುಕೊಳ್ಳುತ್ತದೆ.
+- **Job Radar Autofill extension** (`extension` ಫೋಲ್ಡರ್): text, dropdown, radio button, checkbox
+  ತುಂಬುತ್ತದೆ ಮತ್ತು resume ಅನ್ನು attach ಮಾಡುತ್ತದೆ. ಹಸಿರು = ತುಂಬಿದೆ, ಕಿತ್ತಳೆ = ನೀವೇ ತುಂಬಿ.
+  **Submit ಅನ್ನು ಎಂದಿಗೂ ಒತ್ತುವುದಿಲ್ಲ**; consent/terms/declaration, captcha, password, Aadhaar, PAN,
+  bank ಎಂದಿಗೂ ತುಂಬುವುದಿಲ್ಲ.
+- AI on ಇದ್ದರೆ, ದೊಡ್ಡ ಪ್ರಶ್ನೆಗಳಿಗೆ ("Why do you want to join?") ಕರಡು ಉತ್ತರ (ನೀಲಿ). ನಿಮ್ಮ ಹೆಸರು, ಫೋನ್,
+  email AI ಗೆ ಹೋಗುವುದಿಲ್ಲ.
+- Extension ನಲ್ಲಿ **I submitted it: mark as applied** → My applications ಗೆ ಸೇರುತ್ತದೆ.
+
+### ಕನ್ನಡ: Extension ಸ್ಥಾಪನೆ (ಒಮ್ಮೆ ಮಾತ್ರ)
+
+1. Job Radar ಆಪ್ ಆನ್ ಮಾಡಿ (`Start Job Radar.bat`).
+2. Chrome ನಲ್ಲಿ `chrome://extensions` ತೆರೆಯಿರಿ (Edge ನಲ್ಲಿ `edge://extensions`).
+3. ಮೇಲೆ ಬಲಭಾಗದಲ್ಲಿ **Developer mode** ಆನ್ ಮಾಡಿ (Edge: ಎಡಭಾಗದಲ್ಲಿ).
+4. **Load unpacked** ಒತ್ತಿ, job-radar ಒಳಗಿನ `extension` ಫೋಲ್ಡರ್ ಆಯ್ಕೆ ಮಾಡಿ.
+5. Puzzle ಐಕಾನ್ ಒತ್ತಿ **Job Radar Autofill** ಅನ್ನು pin ಮಾಡಿ.
+6. ಬಳಕೆ: ಉದ್ಯೋಗದ ಅರ್ಜಿ ಪುಟ ತೆರೆಯಿರಿ → Job Radar ಐಕಾನ್ → resume ಪರಿಶೀಲಿಸಿ → **Autofill this page**
+   (ಅಥವಾ `Alt+Shift+F`). ಎಲ್ಲಾ ಫೀಲ್ಡ್ ಪರಿಶೀಲಿಸಿ, ಕಿತ್ತಳೆ ಫೀಲ್ಡ್ ತುಂಬಿ, ನಂತರ **ನೀವೇ Submit** ಒತ್ತಿ.
+7. ಫಾರ್ಮ್ ಹಲವು ಪುಟಗಳಲ್ಲಿದ್ದರೆ (Workday), ಪ್ರತಿ ಪುಟದಲ್ಲೂ ಮತ್ತೆ Autofill ಒತ್ತಿ.
+
+### ಕನ್ನಡ: "AI off" ತೋರಿಸಿದರೆ
+
+1. `notepad .env` ತೆರೆಯಿರಿ. ಒಂದು ಸಾಲು ಹೀಗೆ ಇರಬೇಕು (ಸ್ಪೇಸ್ ಅಥವಾ quotes ಇಲ್ಲದೆ):
+   `OPENROUTER_API_KEY=sk-or-v1-...`
+2. ಫೈಲ್ ಹೆಸರು `.env` ಆಗಿರಬೇಕು, `.env.txt` ಅಲ್ಲ. ಪರಿಶೀಲಿಸಲು: `Get-ChildItem -Force .env*`
+3. ಉಳಿಸಿ, ಆಪ್ ವಿಂಡೋದಲ್ಲಿ Ctrl+C ಒತ್ತಿ ನಿಲ್ಲಿಸಿ, ಮತ್ತೆ `Start Job Radar.bat` ತೆರೆಯಿರಿ.
+
+### English: install the extension (once)
+
+1. Start the app. 2. Open `chrome://extensions` (or `edge://extensions`). 3. Turn on
+**Developer mode**. 4. **Load unpacked** and pick the `extension` folder inside job-radar.
+5. Pin **Job Radar Autofill**. On a job form click the icon (or Alt+Shift+F), check the resume,
+press **Autofill this page**, review everything, then press Submit yourself.
+
+"AI off": the `.env` line must be `OPENROUTER_API_KEY=...` with no spaces or quotes, the file must
+be `.env` (not `.env.txt`), and the app must be restarted after editing it.
+
+## Upgrading from v3 / v3 ನಿಂದ ಅಪ್‌ಗ್ರೇಡ್
+
+Copy `.env`, `status.csv` and the `data` folder from the old folder into the new one, then
+`uv sync`. ಹಳೆಯ ಫೋಲ್ಡರ್‌ನಿಂದ `.env`, `status.csv`, `data` ಅನ್ನು ಹೊಸದಕ್ಕೆ ನಕಲಿಸಿ, ನಂತರ `uv sync`.
 
 ## ಕನ್ನಡ: ಹಂತಗಳು
 
@@ -48,11 +96,11 @@ needed: the frontend is already built inside `webapp/static`.
 | Run tests | `uv run pytest -q` |
 | Fetch private jobs from the command line | `uv run python -m radar --no-email --db data/jobs.db` |
 | Check government sites from the command line | `uv run python -m radar.govt` |
-| Fill an application form (you press Submit) | `uv run playwright install chromium` once, then `uv run python -m assist apply 123` |
+| Fill an application form | Use the browser extension (above) |
 | Probe new company career APIs | `uv run python -m tools.probe_sources --out out/probe` |
 | Change the frontend (needs Node.js) | `cd frontend`, `npm install`, `npm run build` |
 
-Your files: `data/my_profile.json` (profile), `data/jobs.db` (private jobs), `data/govt.db`
+Your files: `data/apply_kit.json` (form answers), `data/resumes/` (resumes), `data/my_profile.json` (profile), `data/jobs.db` (private jobs), `data/govt.db`
 (government notices), `status.csv` (your applications). `data/` and `.env` are git-ignored.
 
 The plan behind all this is in `docs/official-sources-plan.md`.

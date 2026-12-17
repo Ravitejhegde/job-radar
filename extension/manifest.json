@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Job Radar Autofill",
+  "version": "1.0.0",
+  "description": "Fills job application forms from your Job Radar app on this PC. You review and press Submit yourself.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1:8000/*", "http://localhost:8000/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Job Radar Autofill" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "commands": {
+    "autofill": {
+      "suggested_key": { "default": "Alt+Shift+F" },
+      "description": "Autofill this page with Job Radar"
+    }
+  }
+}

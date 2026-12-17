@@ -3,12 +3,14 @@ import { get } from './api.js'
 import ProfileTab from './ProfileTab.jsx'
 import PrivateTab from './PrivateTab.jsx'
 import GovtTab from './GovtTab.jsx'
+import ApplyTab from './ApplyTab.jsx'
 import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
 
 const TABS = [
   ['profile', '1. My profile'],
   ['private', '2. Private jobs'],
   ['govt', '3. Government jobs'],
+  ['apply', '4. Apply kit'],
   ['apps', 'My applications'],
   ['numbers', 'Numbers'],
 ]
@@ -49,6 +51,7 @@ export default function App() {
         {tab === 'profile' && <ProfileTab meta={meta} onSaved={refresh} />}
         {tab === 'private' && <PrivateTab meta={meta} goProfile={() => setTab('profile')} />}
         {tab === 'govt' && <GovtTab goProfile={() => setTab('profile')} />}
+        {tab === 'apply' && <ApplyTab />}
         {tab === 'apps' && <ApplicationsTab meta={meta} />}
         {tab === 'numbers' && <NumbersTab />}
       </main>

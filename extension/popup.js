@@ -1,0 +1,70 @@
+import { api, activeTab, readPage, autofill, draftLong } from './flow.js'
+
+const $ = (id) => document.getElementById(id)
+let tab, info, last
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+async function init() {
+  tab = await activeTab()
+  let fill
+  try { fill = await api('/api/apply/fill') } catch (e) { $('offline').hidden = false; return }
+  $('main').hidden = false
+  $('ai').textContent = fill.ai ? 'AI on' : 'AI off'
+  if (fill.ai) $('ai').classList.add('on')
+  try { info = await readPage(tab.id) } catch (e) {
+    info = { company: '', title: '', url: tab.url || '', text: '' }
+    $('result').innerHTML = '<span class="err">This page cannot be filled (browser page or blocked site).</span>'
+  }
+  $('company').value = info.company
+  $('title').value = info.title
+  const list = await api('/api/resumes')
+  const sel = $('resume')
+  sel.innerHTML = '<option value="">No resume</option>' + list.resumes
+    .map((r) => `<option value="${esc(r.id)}">${esc(r.name)}${r.default ? ' (default)' : ''}</option>`).join('')
+  if (!list.resumes.length) $('why').textContent = 'No resumes yet: add them in the Apply kit tab of the app.'
+  else {
+    const s = await api('/api/resumes/suggest', { company: info.company, text: info.text })
+    if (s.resume) { sel.value = s.resume.id; $('why').textContent = `Suggested: ${s.why}` }
+  }
+}
+
+$('fill').onclick = async () => {
+  $('fill').disabled = true
+  $('result').textContent = 'Filling...'
+  try {
+    info.company = $('company').value.trim(); info.title = $('title').value.trim()
+    last = await autofill(tab.id, {
+      resumeId: $('resume').value, company: info.company, title: info.title, overwrite: $('overwrite').checked,
+    })
+    const needs = [...new Set(last.needs)].filter(Boolean)
+    $('result').innerHTML =
+      `<div class="ok">Filled ${last.filled.length} fields${last.resume ? ' + attached ' + esc(last.resume) : ''}.</div>` +
+      (needs.length ? `<div>Please fill yourself (orange):</div><ul>${needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '') +
+      (last.skipped.length ? `<div class="muted">Left for you on purpose: ${last.skipped.length} consent/declaration items.</div>` : '')
+    $('draft').hidden = !last.long.length
+  } catch (e) {
+    $('result').innerHTML = `<span class="err">${esc(e.message)}</span>`
+  } finally { $('fill').disabled = false }
+}
+
+$('draft').onclick = async () => {
+  $('draft').disabled = true; $('draft').textContent = 'Drafting...'
+  try {
+    const n = await draftLong(tab.id, [...new Set(last.long)].slice(0, 8), info)
+    $('draft').textContent = `Drafted ${n} answers (blue). Edit them before submitting.`
+  } catch (e) {
+    $('draft').textContent = 'AI draft failed: ' + e.message.slice(0, 80)
+  }
+}
+
+$('applied').onclick = async () => {
+  try {
+    await api('/api/status', {
+      url: info.url || tab.url, company: $('company').value.trim(), title: $('title').value.trim(),
+      status: 'applied', note: $('resume').selectedOptions[0]?.text || '',
+    })
+    $('applied').textContent = 'Saved in My applications ✓'
+  } catch (e) { $('applied').textContent = 'Could not save: ' + e.message.slice(0, 80) }
+}
+
+init()

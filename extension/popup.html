@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><b>Job Radar</b> <span id="ai" class="pill">AI ?</span></header>
+  <div id="offline" class="warn" hidden>
+    Job Radar app is not running. Double-click <b>Start Job Radar.bat</b>, then open this again.
+  </div>
+  <main id="main" hidden>
+    <div class="row"><label>Company</label><input id="company"></div>
+    <div class="row"><label>Role</label><input id="title"></div>
+    <div class="row"><label>Resume</label><select id="resume"></select></div>
+    <div id="why" class="muted"></div>
+    <label class="check"><input type="checkbox" id="overwrite"> Replace fields that already have text</label>
+    <button id="fill" class="primary">Autofill this page</button>
+    <div id="result"></div>
+    <button id="draft" hidden>AI: draft the long answers</button>
+    <button id="applied">I submitted it: mark as applied</button>
+    <p class="muted small">Job Radar never presses Submit and never ticks consent boxes. Check every field, then submit yourself. Shortcut: Alt+Shift+F.</p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
