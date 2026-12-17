@@ -22,7 +22,7 @@ from radar.text import clean_ws, html_to_text
 NAME = "workday"
 PAGE = 20  # Workday's maximum
 MAX_PAGES = 6
-MAX_DETAILS = 25
+MAX_DETAILS = 80  # full JD for every recent India job: the experience check needs it
 MAX_DAYS = 7
 
 _POSTED = re.compile(r"posted\s+(today|yesterday|(\d+)\+?\s+days?\s+ago)", re.I)
@@ -64,13 +64,21 @@ async def fetch(
             break
     keep = [p for p in posts if mentions_india(p.get("locationsText") or "")
             and (posted_days(p.get("postedOn")) or 0) <= MAX_DAYS]
-    details: list[dict[str, Any] | None] = []
-    for p in keep[:MAX_DETAILS]:
-        try:
-            details.append(await get_json(client, base + p["externalPath"], retries=1))
-        except SourceError:
-            details.append(None)
-        await asyncio.sleep(0.2)  # be gentle
+    # Newest first, so today's jobs always get their full description.
+    keep.sort(key=lambda p: posted_days(p.get("postedOn")) or 0)
+    sem = asyncio.Semaphore(4)
+
+    async def detail(p: dict[str, Any]) -> dict[str, Any] | None:
+        async with sem:
+            for _ in range(2):
+                try:
+                    return await get_json(client, base + p["externalPath"], retries=1)
+                except SourceError:
+                    await asyncio.sleep(0.5)
+            return None
+
+    details: list[dict[str, Any] | None] = list(
+        await asyncio.gather(*(detail(p) for p in keep[:MAX_DETAILS])))
     details += [None] * (len(keep) - len(details))
     return parse(slug, keep, details, company)
 

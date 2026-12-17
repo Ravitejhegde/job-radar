@@ -682,7 +682,9 @@ def private_job(job_id: int) -> dict[str, Any]:
     j = _get_job(job_id)
     lv = level_info(j)
     return {**_job_row(j), "description": j.description[:12000], "reasons": j.reasons,
-            "level": lv.level, "level_conf": lv.confidence, "level_why": lv.reason,
+            "level": lv.level, "level_conf": lv.confidence,
+            "level_why": (lv.reason if len((j.description or "").strip()) >= 300 or lv.level != "unclear"
+                          else "job description not fetched yet: open the job to check the experience"),
             "level_quote": lv.evidence,
             "evidence": j.evidence, "must_missing": j.must_missing,
             "resume": j.resume_variant, "urls": j.urls}

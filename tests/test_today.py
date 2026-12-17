@@ -17,8 +17,11 @@ def _sj(i, title, desc="", cities=("bengaluru",), hours_ago=3, company=None, url
         verdict="maybe", score=50, reasons=[], flags=list(flags), evidence={}, must_missing=[],
         exp_min=None, posted_at=(NOW - timedelta(hours=hours_ago)).isoformat(),
         first_seen=(NOW - timedelta(hours=hours_ago)).isoformat(), sources=["lever"],
-        company_tier=None, description=desc,
+        company_tier=None, description=(desc + " " + FILL) if desc else "",
     )
+
+
+FILL = "You will write clean code, review designs and ship features with the product team. " * 5
 
 
 def test_only_zero_year_it_jobs_from_last_24h():
@@ -133,3 +136,10 @@ def test_screenshot_mistakes_dec17():
     assert classify("Associate, Front-end Developer", boiler).level == "entry"
     assert today.fresher_tier(classify("Associate, Front-end Developer", boiler)) is None
     assert classify("Apprentice - Technology", "Apprenticeship program for 2025 batch").level == "fresher"
+
+
+def test_job_without_description_is_never_likely_or_not_stated():
+    jobs = [_sj(1, "Software Engineer", ""), _sj(2, "Associate Software Engineer", ""),
+            _sj(3, "Graduate Engineer Trainee", "")]
+    got = {h.job.id: h.tier for h in today.build(jobs, cities=["bengaluru"], now=NOW)}
+    assert got == {3: "sure"}  # a clear fresher title still counts

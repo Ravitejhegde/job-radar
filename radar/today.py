@@ -6,8 +6,11 @@ is an IT job in India whose experience check says 0 years is accepted:
 * "0 yrs ok"       the job says so (0-x years, freshers, new grads, batch year, trainee ...),
 * "Likely 0 yrs"   entry title (Associate, Junior, SDE 1, Engineer I) with no years stated, or
                    a fresher sign next to a conflicting number; the AI may have confirmed it,
-* "Not stated"     an IT job that says nothing about experience and has no senior title. These
-                   are listed apart, below the main list, so you decide.
+* "Not stated"     an IT job whose full description was read and says nothing about
+                   experience, with no senior title. Listed apart, hidden unless you open them.
+
+A job whose description was not fetched is never "likely" or "not stated": without the text
+nobody can say it accepts 0 years (it may say "4 to 9 years").
 
 Jobs for 1+ years, senior titles, internships (unless asked) and "no freshers" are never shown.
 Your cities come first; when they give fewer than the daily target, other Indian cities fill up.
@@ -51,6 +54,11 @@ def fresher_tier(lv: LevelResult, include_interns: bool = False) -> str | None:
     return None
 
 
+def has_jd(j: StoredJob) -> bool:
+    """True when the job's own description was read (not just a title or a short snippet)."""
+    return len((j.description or "").strip()) >= 300
+
+
 def _in_india(j: StoredJob) -> bool:
     if not j.location_raw:
         return True
@@ -82,6 +90,8 @@ def build(jobs: list[StoredJob], *, cities: list[str], include_remote: bool = Tr
         tier = fresher_tier(lv, include_interns)
         if tier is None:
             continue
+        if tier in ("likely", "check") and not has_jd(j) and not lv.reason.startswith("AI check"):
+            continue  # job text not read yet: cannot say it accepts 0 years, so never shown
         dup = (j.company.lower().strip(), j.title.lower().strip())
         if dup in seen:
             continue  # same role posted for several cities or found by two sources
