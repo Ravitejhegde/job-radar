@@ -179,3 +179,11 @@ The plan behind all this is in `docs/official-sources-plan.md`.
 - Extension 1.3.0 ಈಗ Darwinbox ಮತ್ತು ಇತರ ಸೈಟ್‌ಗಳ "Search and Select" ರೀತಿಯ dropdown ಗಳನ್ನೂ ತುಂಬುತ್ತದೆ
   (ತೆರೆದು, ಉತ್ತರ ಟೈಪ್ ಮಾಡಿ, ಸರಿಯಾದ ಆಯ್ಕೆ ಒತ್ತುತ್ತದೆ). Expected salary ಗೆ Apply kit ನ "Expected CTC" ಬೇಕು.
 - ಅಪ್‌ಡೇಟ್ ನಂತರ `chrome://extensions` ನಲ್ಲಿ reload ಬಾಣ ಒತ್ತಿ.
+
+## v6.9: ಇನ್ನಷ್ಟು ಬುದ್ಧಿವಂತ ಕಲಿಕೆ (Smarter learning)
+
+- Extension 1.4.0 ನೀವು **ಟೈಪ್ ಮಾಡಿದ**, **ತಿದ್ದಿದ** (ಆ ಸೈಟ್‌ಗೆ ಮಾತ್ರ) ಮತ್ತು **dropdown ನಲ್ಲಿ ಆರಿಸಿದ** ಉತ್ತರಗಳನ್ನು ಕಲಿಯುತ್ತದೆ.
+- ಕ್ರಮ: ಆ ಸೈಟ್‌ನಲ್ಲಿ ನೀವು ತಿದ್ದಿದ ಉತ್ತರ → Apply kit → ನೀವು ಹಿಂದೆ ಬರೆದ ಉತ್ತರ → ಹೋಲುವ ಪದಗಳ ಪ್ರಶ್ನೆ
+  (ನೀಲಿ ಗೆರೆ = ಊಹೆ, ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ). AI ಬಳಸುವುದಿಲ್ಲ.
+- Apply kit ಪುಟದಲ್ಲಿ **Learned answers**: ಕಲಿತ ಎಲ್ಲಾ ಉತ್ತರಗಳನ್ನು ನೋಡಿ, ತಿದ್ದಿ, ಅಳಿಸಿ, ಅಥವಾ ಹೊಸದು ಸೇರಿಸಿ.
+- ID, bank, password, consent ಎಂದಿಗೂ ಕಲಿಯುವುದಿಲ್ಲ. ಅಪ್‌ಡೇಟ್ ನಂತರ extension ನ reload ಬಾಣ ಒತ್ತಿ.

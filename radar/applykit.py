@@ -185,7 +185,9 @@ RULES: list[dict[str, object]] = [
     {"key": "relocate", "match": [r"relocat"]},
     {"key": "preferred_locations", "match": [r"preferred\s*(work\s*)?location"]},
     {"key": "work_mode_ok", "match": [r"work\s*from\s*office|on-?site|in\s*office|hybrid"]},
-    {"key": "shifts_ok", "match": [r"shift"]},
+    {"key": "shifts_ok", "match": [r"(rotational|night|rotating|us|uk|late|flexible)\s*shifts?",
+                                   r"(work|ok|okay|comfortable|willing|able)\b.{0,30}shifts?\b"],
+     "avoid": [r"prefer"]},
     {"key": "travel_ok", "match": [r"travel"]},
     {"key": "bond_ok", "match": [r"bond|service\s*agreement"]},
     {"key": "sponsorship", "match": [r"sponsor", r"visa"]},
@@ -221,8 +223,19 @@ NEVER = [r"i (agree|accept|consent|certify|confirm|acknowledge)", r"terms", r"pr
 
 
 class BankItem(BaseModel):
+    """One remembered answer. Typed or corrected answers are learned from forms you fill."""
+
     match: list[str] = Field(default_factory=list)  # words in the question
     answer: str = ""
+    id: str = ""
+    site: str = ""  # "" = every site; else only this site (e.g. adaglobal.darwinbox.com)
+    field: str = ""  # the form field's own name/id on that site, when known
+    kind: str = "text"  # text | select | radio | combo
+    source: str = "manual"  # manual | typed | corrected | picked
+    uses: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+    last_used: str = ""
 
 
 class ApplyKit(BaseModel):
@@ -262,8 +275,13 @@ def kit_path(base: Path = DATA) -> Path:
 def load_kit(base: Path = DATA) -> ApplyKit:
     p = kit_path(base)
     if p.exists():
-        return ApplyKit.model_validate_json(p.read_text(encoding="utf-8"))
-    return ApplyKit(bank=list(DEFAULT_BANK))
+        kit = ApplyKit.model_validate_json(p.read_text(encoding="utf-8"))
+    else:
+        kit = ApplyKit(bank=[b.model_copy() for b in DEFAULT_BANK])
+    for b in kit.bank:  # older files had no ids
+        if not b.id:
+            b.id = uuid.uuid4().hex[:10]
+    return kit
 
 
 def save_kit(kit: ApplyKit, base: Path = DATA) -> ApplyKit:

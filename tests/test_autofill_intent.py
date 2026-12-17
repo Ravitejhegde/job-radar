@@ -36,5 +36,39 @@ def test_learn(client):  # noqa: F811
         {"question": "preferred shift", "answer": "Night"}]}).json()
     assert r == {"added": 0, "updated": 1}
     bank = client.get("/api/apply/kit").json()["bank"]
-    assert {"match": ["preferred shift"], "answer": "Night"} in bank
+    assert any(b["match"] == ["preferred shift"] and b["answer"] == "Night" for b in bank)
     assert not any("aadhaar" in b["match"][0] for b in bank)
+
+
+def test_learning_v2(client):  # noqa: F811
+    r = client.post("/api/apply/learn", json={"items": [
+        {"question": "Notice Period", "answer": "15 Days", "site": "www.ada.darwinbox.com",
+         "field": "np_1", "kind": "combo", "source": "corrected"},
+        {"question": "PAN", "answer": "ABCDE1234F", "source": "typed"},
+        {"question": "Hobbies", "answer": "Chess", "source": "typed"}]}).json()
+    assert r == {"added": 2, "updated": 0}
+    rows = client.get("/api/apply/learned").json()["rows"]
+    corr = next(b for b in rows if b["source"] == "corrected")
+    assert corr["site"] == "ada.darwinbox.com" and corr["field"] == "np_1"
+    hob = next(b for b in rows if b["match"] == ["hobbies"])
+    assert hob["site"] == "" and hob["id"]
+    # same field on the same site, different wording: updates, not duplicates
+    r = client.post("/api/apply/learn", json={"items": [
+        {"question": "Notice period (days)", "answer": "30 Days", "site": "ada.darwinbox.com",
+         "field": "np_1", "kind": "combo", "source": "corrected"}]}).json()
+    assert r == {"added": 0, "updated": 1}
+    client.post("/api/apply/used", json={"ids": [hob["id"]]})
+    hob = next(b for b in client.get("/api/apply/learned").json()["rows"]
+               if b["id"] == hob["id"])
+    assert hob["uses"] == 1 and hob["last_used"]
+    # saving the Apply kit keeps the learned answers
+    client.post("/api/apply/kit", json={"answers": {"notice_period": "Immediate"}})
+    assert len(client.get("/api/apply/learned").json()["rows"]) == len(rows)
+    e = client.patch(f"/api/apply/learned/{hob['id']}", json={"answer": "Chess, cricket"}).json()
+    assert e["answer"] == "Chess, cricket"
+    m = client.post("/api/apply/learned", json={"match": ["Favourite language"],
+                                                "answer": "Python"}).json()
+    assert m["source"] == "manual"
+    client.delete(f"/api/apply/learned/{m['id']}")
+    assert all(b["id"] != m["id"] for b in client.get("/api/apply/learned").json()["rows"])
+    assert any(x["key"] == "notice_period" for x in client.get("/api/apply/fill").json()["labels"])

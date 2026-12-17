@@ -316,3 +316,4 @@ tr.clickable:hover td { background: var(--sunken); }
 .board-card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; cursor: grab; font-size: 13px; }
 .board-card:hover { border-color: var(--accent); }
 .board-card b { display: block; font-size: 13.5px; }
+.learned table input { padding: 5px 8px; } .add-learned { margin-top: 14px; align-items: end; }

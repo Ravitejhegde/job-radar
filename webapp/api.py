@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import threading
+import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
@@ -721,7 +722,7 @@ def numbers() -> dict[str, Any]:
 
 class KitIn(BaseModel):
     answers: dict[str, str] = {}
-    bank: list[kit_mod.BankItem] = []
+    bank: list[kit_mod.BankItem] | None = None  # None: keep the learned answers as they are
     cover_letter: str = ""
 
 
@@ -736,8 +737,9 @@ def get_kit() -> dict[str, Any]:
 
 @app.post("/api/apply/kit")
 def post_kit(body: KitIn) -> dict[str, Any]:
-    k = kit_mod.ApplyKit(answers={k: str(v) for k, v in body.answers.items()},
-                         bank=[b for b in body.bank if b.answer.strip() and b.match],
+    old = kit_mod.load_kit(Paths.data)
+    bank = old.bank if body.bank is None else [b for b in body.bank if b.answer.strip() and b.match]
+    k = kit_mod.ApplyKit(answers={k: str(v) for k, v in body.answers.items()}, bank=bank,
                          cover_letter=body.cover_letter)
     kit_mod.save_kit(k, Paths.data)
     return {"ok": True, "updated_at": k.updated_at}
@@ -750,7 +752,9 @@ def fill_data() -> dict[str, Any]:
     k = kit_mod.load_kit(Paths.data)
     return {"values": kit_mod.values(k, load_profile(Paths.profile)),
             "rules": kit_mod.RULES, "never": kit_mod.NEVER,
-            "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured()}
+            "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured(),
+            # kit questions' own wording, for matching forms that word a question differently
+            "labels": [{"key": q.id, "label": q.label} for q in kit_mod.APPLY_QUESTIONS]}
 
 
 # ---- Apply from the app: the extension fills the page you open from Job Radar
@@ -822,35 +826,129 @@ def extension_state() -> dict[str, Any]:
 class LearnItem(BaseModel):
     question: str
     answer: str
+    site: str = ""
+    field: str = ""
+    kind: str = "text"
+    source: str = "typed"  # typed | corrected | picked
 
 
 class LearnIn(BaseModel):
     items: list[LearnItem]
 
 
+_ID_LIKE = re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b|\b[A-Z]{5}\d{4}[A-Z]\b")
+
+
+def _norm_q(text: str) -> str:
+    return " ".join(re.sub(r"[*:]", " ", text.lower()).split())[:160]
+
+
 @app.post("/api/apply/learn")
 def learn(body: LearnIn) -> dict[str, Any]:
-    """Answers you typed or corrected on a form, saved so next time they fill by themselves."""
+    """Answers you typed, corrected or picked on a form, saved so next time they fill by
+    themselves. A correction is kept for that site only; a new answer is used everywhere."""
     k = kit_mod.load_kit(Paths.data)
     never = [re.compile(p, re.I) for p in kit_mod.NEVER]
+    now = datetime.now().isoformat(timespec="seconds")
     added = updated = 0
     for it in body.items[:40]:
-        q = " ".join(it.question.lower().replace("*", " ").split())[:160]
+        q = _norm_q(it.question)
         a = it.answer.strip()[:2000]
         if len(q) < 3 or not a or any(n.search(q) for n in never):
             continue
-        if re.fullmatch(r"[\d\s+()-]{8,}", a) or re.search(r"\b\d{4}\s?\d{4}\s?\d{4}\b", a):
-            continue  # looks like an ID or card number: never stored
-        old = next((b for b in k.bank if q in [m.lower() for m in b.match]), None)
+        if re.fullmatch(r"[\d\s+()-]{8,}", a) or _ID_LIKE.search(a):
+            continue  # looks like an ID, phone or card number: never stored
+        site = it.site.lower().removeprefix("www.")[:120] if it.source == "corrected" else ""
+        old = next((b for b in k.bank if b.site == site
+                    and (q in [m.lower() for m in b.match]
+                         or (site and it.field and b.field == it.field))), None)
         if old:
-            if old.answer != a:
-                old.answer, updated = a, updated + 1
+            if old.answer != a or old.source != it.source:
+                old.answer, old.source, old.updated_at = a, it.source, now
+                old.kind = it.kind or old.kind
+                updated += 1
         else:
-            k.bank.append(kit_mod.BankItem(match=[q], answer=a))
+            k.bank.append(kit_mod.BankItem(
+                match=[q], answer=a, id=uuid.uuid4().hex[:10], site=site,
+                field=it.field[:120] if site else "", kind=it.kind, source=it.source,
+                created_at=now, updated_at=now))
             added += 1
     if added or updated:
         kit_mod.save_kit(k, Paths.data)
+        BUS.publish({"type": "learned", "added": added, "updated": updated})
     return {"added": added, "updated": updated}
+
+
+class UsedIn(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/apply/used")
+def used(body: UsedIn) -> dict[str, Any]:
+    k = kit_mod.load_kit(Paths.data)
+    now = datetime.now().isoformat(timespec="seconds")
+    n = 0
+    for b in k.bank:
+        if b.id in body.ids:
+            b.uses, b.last_used, n = b.uses + 1, now, n + 1
+    if n:
+        kit_mod.save_kit(k, Paths.data)
+    return {"ok": True, "counted": n}
+
+
+@app.get("/api/apply/learned")
+def learned_list() -> dict[str, Any]:
+    k = kit_mod.load_kit(Paths.data)
+    rows = sorted(k.bank, key=lambda b: (b.updated_at or b.created_at or ""), reverse=True)
+    return {"rows": [b.model_dump() for b in rows],
+            "counts": {s: sum(1 for b in k.bank if b.source == s)
+                       for s in ("typed", "corrected", "picked", "manual")}}
+
+
+class LearnedIn(BaseModel):
+    match: list[str] | None = None
+    answer: str | None = None
+    site: str | None = None
+
+
+@app.post("/api/apply/learned")
+def learned_add(body: LearnedIn) -> dict[str, Any]:
+    if not body.answer or not body.match:
+        raise HTTPException(400, "question words and an answer are needed")
+    k = kit_mod.load_kit(Paths.data)
+    now = datetime.now().isoformat(timespec="seconds")
+    item = kit_mod.BankItem(match=[_norm_q(m) for m in body.match if m.strip()],
+                            answer=body.answer.strip(), id=uuid.uuid4().hex[:10],
+                            site=(body.site or "").lower().strip(), source="manual",
+                            created_at=now, updated_at=now)
+    k.bank.insert(0, item)
+    kit_mod.save_kit(k, Paths.data)
+    return item.model_dump()
+
+
+@app.patch("/api/apply/learned/{item_id}")
+def learned_edit(item_id: str, body: LearnedIn) -> dict[str, Any]:
+    k = kit_mod.load_kit(Paths.data)
+    b = next((x for x in k.bank if x.id == item_id), None)
+    if b is None:
+        raise HTTPException(404, "not found")
+    if body.match is not None:
+        b.match = [_norm_q(m) for m in body.match if m.strip()] or b.match
+    if body.answer is not None and body.answer.strip():
+        b.answer = body.answer.strip()
+    if body.site is not None:
+        b.site = body.site.lower().strip()
+    b.updated_at = datetime.now().isoformat(timespec="seconds")
+    kit_mod.save_kit(k, Paths.data)
+    return b.model_dump()
+
+
+@app.delete("/api/apply/learned/{item_id}")
+def learned_delete(item_id: str) -> dict[str, Any]:
+    k = kit_mod.load_kit(Paths.data)
+    k.bank = [x for x in k.bank if x.id != item_id]
+    kit_mod.save_kit(k, Paths.data)
+    return {"ok": True}
 
 
 class DraftIn(BaseModel):

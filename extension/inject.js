@@ -35,7 +35,9 @@ export async function fillPage(data, opts) {
   }))
   const ctx = { company: opts.company || '', title: opts.title || '' }
   const tmpl = (s) => (s || '').replace(/\{company\}/g, ctx.company).replace(/\{title\}/g, ctx.title)
-  const result = { filled: [], needs: [], skipped: [], long: [], resume: '' }
+  const result = { filled: [], needs: [], skipped: [], long: [], resume: '', guessed: [], used: [] }
+  const host = location.hostname.replace(/^www\./, '')
+  let conf = 'sure' // how sure the answer being filled right now is: sure | guess
 
   const visible = (el) => {
     if (el.type === 'hidden' || el.disabled || el.readOnly) return false
@@ -99,9 +101,52 @@ export async function fillPage(data, opts) {
   }
   function bankAnswer(q) {
     if (!q) return null
-    for (const b of data.bank || []) if (b.match.some((m) => m && q.includes(m.toLowerCase()))) return b.answer
+    for (const b of data.bank || []) if (!b.site && b.match.some((m) => m && q.includes(m.toLowerCase()))) return b.answer
     return null
   }
+  // Words that carry meaning, for matching questions worded differently.
+  const STOP = new Set('a an the of to in on for and or your you are is do does did have has what which how when where who please enter select provide our we us with as at by be if any this that will would can from yes no currently kindly mention'.split(' '))
+  const stem = (w) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1')
+  const toks = (t) => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map(stem))
+  function similar(a, b) {
+    const A = toks(a), B = toks(b)
+    if (!A.size || !B.size) return 0
+    let same = 0
+    for (const w of A) if (B.has(w)) same++
+    if (same < Math.min(2, Math.min(A.size, B.size))) return 0
+    return same / Math.max(A.size, B.size) * 0.5 + same / Math.min(A.size, B.size) * 0.5
+  }
+  const onThisSite = (b) => b.site && (host === b.site || host.endsWith('.' + b.site))
+  // The answer to a question: what you corrected on this site first, then your Apply kit,
+  // then answers you typed before, then (marked blue, "please check") similar wording.
+  function answerFor(q, attrs, field, key) {
+    conf = 'sure'
+    const ql = (q || '').toLowerCase()
+    for (const b of data.bank || []) {
+      if (!onThisSite(b)) continue
+      if ((field && b.field && b.field === field) || b.match.some((m) => m && (ql === m || ql.includes(m) || (m.length > 8 && m.includes(ql) && ql.length > 8)))) {
+        return { want: b.answer, id: b.id }
+      }
+    }
+    if (key && V[key]) return { want: V[key], id: '' }
+    for (const b of data.bank || []) {
+      if (!b.site && b.match.some((m) => m && ql.includes(m.toLowerCase()))) return { want: b.answer, id: b.id }
+    }
+    if (!ql || ql.length < 4) return { want: null }
+    let best = null, score = 0
+    for (const b of data.bank || []) {
+      if (b.site) continue
+      for (const m of b.match) { const sc = similar(ql, m); if (sc > score) { score = sc; best = { want: b.answer, id: b.id } } }
+    }
+    for (const l of data.labels || []) {
+      if (!V[l.key]) continue
+      const sc = similar(ql, l.label)
+      if (sc > score) { score = sc; best = { want: V[l.key], id: '' } }
+    }
+    if (best && score >= 0.6) { conf = 'guess'; return best }
+    return { want: null }
+  }
+  const fieldId = (el) => (el ? (el.name || el.id || '') : '').slice(0, 120)
   function setValue(el, value) {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype
       : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
@@ -157,10 +202,16 @@ export async function fillPage(data, opts) {
     }
     return tmpl(v)
   }
-  const mark = (el, color) => {
+  const mark = (el, color, label) => {
     try {
-      el.style.outline = `2px solid ${color}`; el.style.outlineOffset = '1px'
-      if (color === '#1f8a4c') {
+      if (color === '#1f8a4c' && conf === 'guess') {
+        color = '#2f6fde'
+        el.style.outlineStyle = 'dashed'
+        el.title = 'Job Radar guessed this from similar wording: please check'
+        if (label && !result.guessed.includes(label)) result.guessed.push(label)
+      }
+      el.style.outline = `2px ${conf === 'guess' && color === '#2f6fde' ? 'dashed' : 'solid'} ${color}`; el.style.outlineOffset = '1px'
+      if (color === '#1f8a4c' || color === '#2f6fde') {
         el.dataset.jrFilled = el.type === 'radio' || el.type === 'checkbox' ? '1'
           : el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '1').trim() : (el.value || '1')
       }
@@ -168,6 +219,104 @@ export async function fillPage(data, opts) {
   }
   const isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0] || null))
 
+  const stripQ = (t) => norm((t || '').replace(/search and select|please select|select an option|type to search|\brequired\b|[^\p{L}\p{N}?.,()/'&\- ]+/giu, ' '))
+  function ctrlQuestion(ctrl, inp) {
+    let q = stripQ(inp ? ownLabel(inp) : '') || stripQ(ctrl.getAttribute('aria-label')) || stripQ(byIds(ctrl.getAttribute('aria-labelledby')))
+    if (/[a-z]{3}/.test(q)) return q
+    // walk up to the block that holds the question text, skipping placeholder-only text
+    let node = ctrl.parentElement
+    const noOptions = (n) => {
+      // the question block without any open option list in it
+      const c = n.cloneNode(true)
+      c.querySelectorAll('[role=listbox], [role=option], ul, ol, .ng-dropdown-panel, [class*="menu"], [class*="option"], [class*="dropdown-list"], script, style').forEach((x) => x.remove())
+      return c.textContent || ''
+    }
+    for (let i = 0; i < 7 && node; i++, node = node.parentElement) {
+      const t = stripQ(noOptions(node))
+      if (/[a-z]{3}/.test(t) && t.length < 400) return t
+      if (node.querySelectorAll('input,select,textarea').length > 6) break
+    }
+    return ''
+  }
+  // Watch mode (opened from Job Radar): fill the next steps of multi-page forms too, and learn
+  // the answers you type yourself. Runs once per page; stops after 45 minutes.
+  if (opts.watch && !window.__jrWatching) {
+    window.__jrWatching = true
+    const started = Date.now()
+    let timer = null
+    let busy = false
+    const self = fillPage
+    const obs = new MutationObserver(() => {
+      if (busy || Date.now() - started > 45 * 60 * 1000) { if (!busy) obs.disconnect(); return }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (window.__jrFilling) return // the first fill is still running
+        const empty = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
+          .filter((el) => !el.dataset.jrSeen)
+        if (!empty.length) return
+        busy = true
+        self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume }).then((again) => {
+          if (again.filled.length || again.resume) {
+            try { chrome.runtime.sendMessage({ type: 'jr-filled', n: again.filled.length }) } catch (e) {}
+          }
+          if (again.resume) result.resume = again.resume
+        }).catch(() => {}).finally(() => { busy = false })
+      }, 900)
+    })
+    obs.observe(document.body, { childList: true, subtree: true })
+    const pending = new Map()
+    let flush = null
+    const learnOne = (el) => {
+      const type = (el.type || '').toLowerCase()
+      if (['password', 'file', 'hidden', 'submit', 'button', 'search'].includes(type)) return
+      // a custom dropdown's search box: what counts is the option you pick (learned below)
+      if (el.tagName === 'INPUT' && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete')
+        || /^(search and select|select|select an option|choose|please select|--\s*select\s*--|search|type to search)\.*$/i.test((el.placeholder || '').trim())
+        || el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [aria-haspopup=listbox]'))) return
+      const d = describe(el)
+      if (!d.q || d.q.length < 3 || never.some((r) => r.test(d.q))) return
+      let answer = ''
+      if (type === 'radio') { if (!el.checked) return; answer = ownLabel(el) || el.value }
+      else if (type === 'checkbox') return
+      else if (el.tagName === 'SELECT') answer = el.selectedIndex > 0 ? el.options[el.selectedIndex].text : ''
+      else answer = el.value
+      answer = (answer || '').trim()
+      if (!answer || answer === el.dataset.jrFilled) return
+      const ours = type === 'radio'
+        ? [...document.querySelectorAll(`input[type=radio][name="${CSS.escape(el.name || '')}"]`)].some((r) => r.dataset.jrFilled)
+        : !!el.dataset.jrFilled
+      queue({ question: d.q, answer, site: host, field: fieldId(el), kind: type === 'radio' ? 'radio' : el.tagName === 'SELECT' ? 'select' : 'text', source: ours ? 'corrected' : 'typed' })
+    }
+    const queue = (item) => {
+      pending.set(item.question, item)
+      clearTimeout(flush)
+      flush = setTimeout(() => {
+        const items = [...pending.values()]
+        pending.clear()
+        try { chrome.runtime.sendMessage({ type: 'jr-learn', items }) } catch (e) {}
+      }, 1500)
+    }
+    // custom dropdowns: remember which control you opened, then the option you picked in it
+    let lastCtrl = null
+    const CTRL_SEL = '.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [role=combobox], [aria-haspopup=listbox], [data-automation-id="selectWidget"]'
+    document.addEventListener('mousedown', (e) => {
+      if (!e.isTrusted) return // only your own clicks; ours are never "trusted"
+      const t = e.target
+      const c = t.closest?.(CTRL_SEL) || (t.matches?.('input[placeholder]') && /search and select|^select|choose/i.test(t.placeholder || '') ? t : null)
+      if (c) { lastCtrl = c; return }
+      const opt = t.closest?.('[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"], .dropdown-item, mat-option, li[class*="option"]')
+      if (!opt || !lastCtrl) return
+      const ctrl = lastCtrl.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root') || lastCtrl
+      const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
+      const q = ctrlQuestion(ctrl, inp)
+      const answer = norm(textOf(opt))
+      if (!q || q.length < 3 || never.some((r) => r.test(q)) || !answer || answer === ctrl.dataset.jrFilled) return
+      queue({ question: q, answer: textOf(opt).trim(), site: host, field: fieldId(inp) || ctrl.id || '', kind: 'combo', source: ctrl.dataset.jrFilled ? 'corrected' : 'picked' })
+    }, true)
+    document.addEventListener('change', (e) => {
+      if (!window.__jrFilling && e.isTrusted && e.target.matches?.('input,select,textarea')) learnOne(e.target)
+    }, true)
+  }
   window.__jrFilling = true
   try {
   const fields = [...document.querySelectorAll('input, textarea, select')].filter(visible)
@@ -191,6 +340,7 @@ export async function fillPage(data, opts) {
           el.dispatchEvent(new Event('input', { bubbles: true }))
           el.dispatchEvent(new Event('change', { bubbles: true }))
           result.resume = opts.resume.filename
+          conf = 'sure'
           mark(el, '#1f8a4c')
         } catch (e) { result.needs.push('Resume upload (attach it yourself)') }
       }
@@ -207,7 +357,10 @@ export async function fillPage(data, opts) {
       const own = group.map(ownLabel).join(' ')
       const key = never.some((r) => r.test(own)) ? 'NEVER' : keyFor(d.q, d.attrs)
       if (key === 'NEVER') { result.skipped.push((d.q || own).slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')); continue }
-      const want = (key && V[key]) || bankAnswer(d.q)
+      if (type === 'checkbox' && group.length === 1 && !key) conf = 'sure' // lone boxes: rules only
+      const A = type === 'checkbox' && group.length === 1 && !key ? { want: null } : answerFor(d.q, d.attrs, fieldId(el), key)
+      const want = A.want
+      if (A.id) result.used.push(A.id)
       if (!want) { if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (group.some((g) => g.checked) && !opts.overwrite) continue
       if (type === 'radio' || group.length > 1) {
@@ -216,7 +369,7 @@ export async function fillPage(data, opts) {
         for (const w of wants) {
           let best = null, score = 0
           for (const g of group) { const s = optionScore(ownLabel(g) || g.value, w); if (s > score) { score = s; best = g } }
-          if (best && score >= 60 && !best.checked) { click(best); mark(best, '#1f8a4c'); any = true }
+          if (best && score >= 60 && !best.checked) { click(best); mark(best, '#1f8a4c', d.q.slice(0, 80)); any = true }
         }
         if (any) result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
         else { result.needs.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')) }
@@ -233,7 +386,9 @@ export async function fillPage(data, opts) {
     const d = describe(el)
     const key = keyFor(d.q, d.attrs)
     if (key === 'NEVER') { result.skipped.push(d.q.slice(0, 80)); continue }
-    let want = (key && V[key]) || bankAnswer(d.q)
+    const A = answerFor(d.q, d.attrs, fieldId(el), key)
+    let want = A.want
+    if (A.id) result.used.push(A.id)
     const current = el.tagName === 'SELECT' ? (el.selectedIndex > 0 ? el.value : '') : el.value
     if (current && !opts.overwrite) continue
     if (!want) {
@@ -244,14 +399,14 @@ export async function fillPage(data, opts) {
     if (el.tagName === 'SELECT') {
       let best = null, score = 0
       for (const o of el.options) { const s = optionScore(o.text, want); if (s > score && o.value !== '') { score = s; best = o } }
-      if (best && score >= 60) { setValue(el, best.value); mark(el, '#1f8a4c'); result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' }) }
+      if (best && score >= 60) { setValue(el, best.value); mark(el, '#1f8a4c', d.q.slice(0, 80)); result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' }) }
       else { result.needs.push(d.q.slice(0, 80)); mark(el, '#b7791f') }
       continue
     }
     const v = fmtFor(el, key, want)
     if (!v) continue
     setValue(el, v)
-    mark(el, '#1f8a4c')
+    mark(el, '#1f8a4c', d.q.slice(0, 80))
     result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
   }
 
@@ -289,22 +444,13 @@ export async function fillPage(data, opts) {
   for (const ctrl of controls) {
     if (filledText(ctrl)) continue
     const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
-    const strip = (t) => norm((t || '').replace(/search and select|please select|select an option|type to search|\brequired\b|[^\p{L}\p{N}?.,()/'&\- ]+/giu, ' '))
     const d = describe(inp || ctrl)
-    let q = strip(inp ? ownLabel(inp) : '') || strip(ctrl.getAttribute('aria-label')) || strip(byIds(ctrl.getAttribute('aria-labelledby')))
-    if (!/[a-z]{3}/.test(q)) {
-      // walk up to the block that holds the question text, skipping placeholder-only text
-      q = ''
-      let node = ctrl.parentElement
-      for (let i = 0; i < 7 && node && !q; i++, node = node.parentElement) {
-        const t = strip(textOf(node))
-        if (/[a-z]{3}/.test(t) && t.length < 400) q = t
-        if (node.querySelectorAll('input,select,textarea').length > 6) break
-      }
-    }
+    const q = ctrlQuestion(ctrl, inp)
     const key = keyFor(q, d.attrs)
     if (key === 'NEVER') { result.skipped.push(q.slice(0, 80)); continue }
-    const want = (key && V[key]) || bankAnswer(q)
+    const A = answerFor(q, d.attrs, fieldId(inp) || ctrl.id || '', key)
+    const want = A.want
+    if (A.id) result.used.push(A.id)
     if (!want) { if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') } continue }
     ctrl.scrollIntoView({ block: 'center' })
     const before = new Set(document.querySelectorAll(OPTION))
@@ -339,7 +485,8 @@ export async function fillPage(data, opts) {
       opt.scrollIntoView({ block: 'nearest' })
       press(opt)
       await sleep(300)
-      mark(ctrl, '#1f8a4c')
+      mark(ctrl, '#1f8a4c', q.slice(0, 80))
+      ctrl.dataset.jrFilled = norm(textOf(opt))
       result.filled.push({ label: q.slice(0, 80), key: key || 'answer bank' })
     } else {
       if (typeIn) setText('')
@@ -352,57 +499,6 @@ export async function fillPage(data, opts) {
     void before
   }
   } finally { window.__jrFilling = false }
-  // Watch mode (opened from Job Radar): fill the next steps of multi-page forms too, and learn
-  // the answers you type yourself. Runs once per page; stops after 45 minutes.
-  if (opts.watch && !window.__jrWatching) {
-    window.__jrWatching = true
-    const started = Date.now()
-    let timer = null
-    let busy = false
-    const self = fillPage
-    const obs = new MutationObserver(() => {
-      if (busy || Date.now() - started > 45 * 60 * 1000) { if (!busy) obs.disconnect(); return }
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        const empty = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
-          .filter((el) => !el.dataset.jrSeen)
-        if (!empty.length) return
-        busy = true
-        self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume }).then((again) => {
-          if (again.filled.length || again.resume) {
-            try { chrome.runtime.sendMessage({ type: 'jr-filled', n: again.filled.length }) } catch (e) {}
-          }
-          if (again.resume) result.resume = again.resume
-        }).catch(() => {}).finally(() => { busy = false })
-      }, 900)
-    })
-    obs.observe(document.body, { childList: true, subtree: true })
-    const pending = new Map()
-    let flush = null
-    const learnOne = (el) => {
-      const type = (el.type || '').toLowerCase()
-      if (['password', 'file', 'hidden', 'submit', 'button', 'search'].includes(type)) return
-      const d = describe(el)
-      if (!d.q || d.q.length < 3 || never.some((r) => r.test(d.q))) return
-      let answer = ''
-      if (type === 'radio') { if (!el.checked) return; answer = ownLabel(el) || el.value }
-      else if (type === 'checkbox') return
-      else if (el.tagName === 'SELECT') answer = el.selectedIndex > 0 ? el.options[el.selectedIndex].text : ''
-      else answer = el.value
-      answer = (answer || '').trim()
-      if (!answer || answer === el.dataset.jrFilled) return
-      pending.set(d.q, answer)
-      clearTimeout(flush)
-      flush = setTimeout(() => {
-        const items = [...pending].map(([question, a]) => ({ question, answer: a }))
-        pending.clear()
-        try { chrome.runtime.sendMessage({ type: 'jr-learn', items }) } catch (e) {}
-      }, 1500)
-    }
-    document.addEventListener('change', (e) => {
-      if (!window.__jrFilling && e.isTrusted && e.target.matches?.('input,select,textarea')) learnOne(e.target)
-    }, true)
-  }
   for (const el of document.querySelectorAll('input, textarea, select')) el.dataset.jrSeen = '1'
   return result
 }

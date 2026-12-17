@@ -44,6 +44,7 @@ $('fill').onclick = async () => {
     const needs = [...new Set(last.needs)].filter(Boolean)
     $('result').innerHTML =
       `<div class="ok">Filled ${last.filled.length} fields${last.resume ? ' + attached ' + esc(last.resume) : ''}.</div>` +
+      (last.guessed.length ? `<div>Please check (blue, guessed from similar wording):</div><ul>${[...new Set(last.guessed)].map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '') +
       (needs.length ? `<div>Please fill yourself (orange):</div><ul>${needs.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '') +
       (last.skipped.length ? `<div class="muted">Left for you on purpose: ${last.skipped.length} consent/declaration items.</div>` : '')
     $('draft').hidden = !last.long.length
