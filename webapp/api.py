@@ -126,6 +126,21 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome|moz)-extension:
                    allow_methods=["*"], allow_headers=["*"])
 
 
+@app.exception_handler(Exception)
+async def _any_error(request: Request, exc: Exception):  # noqa: ANN201
+    """Any unexpected error: print the details in the Job Radar window and send the page a
+    short message it can show (never a bare "Internal Server Error")."""
+    import traceback
+
+    from fastapi.responses import JSONResponse
+
+    traceback.print_exception(exc)
+    busy = "locked" in str(exc).lower() or "busy" in str(exc).lower()
+    msg = ("The job list is busy saving a search. Try again in a minute." if busy else
+           f"Something went wrong on {request.url.path}: {exc.__class__.__name__}: {exc}"[:300])
+    return JSONResponse({"detail": msg}, status_code=503 if busy else 500)
+
+
 def _env() -> None:
     envfile.load(Paths.root, data_home=Paths.home)
 

@@ -63,12 +63,17 @@ export default function Today({ meta, go }) {
   const [pick, setPick] = useState(null)
   const [asking, setAsking] = useState(null)
   const [showChecks, setShowChecks] = useState(false)
-  const load = useCallback(() => {
+  const load = useCallback((tries = 2) => {
     setErr('')
     post('/api/today', { hours, target, include_interns: interns, near_only: nearOnly })
-      .then(setData).catch((e) => setErr(e.message))
+      .then(setData)
+      .catch((e) => {
+        if (tries > 0) setTimeout(() => load(tries - 1), 4000) // a search may be saving: retry
+        else setErr(e.message)
+      })
   }, [hours, target, interns, nearOnly])
   useEffect(() => { load() }, [load])
+  const reload = () => load()
   useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'applications_changed') load() }, [load])
 
   const mark = async (h, status) => {
@@ -93,7 +98,7 @@ export default function Today({ meta, go }) {
   return (
     <>
       <PageHeader title="Today" sub="Jobs that accept 0 years of experience, newest first. Apply, then mark it." >
-        <TaskButton name="private_fetch" label="Find new jobs now" onDone={load} />
+        <TaskButton name="private_fetch" label="Find new jobs now" onDone={reload} />
       </PageHeader>
       <div className="card today-head">
         <div className="today-progress">
@@ -120,13 +125,12 @@ export default function Today({ meta, go }) {
         )}
         {s && s.main < target && (
           <div className="notice">
-            Only {s.main} of your {target} today. To get more: try 48 hours, and in <a href="#/setup">Settings → Job sources</a> add
-            your Brave key (company ATS pages posted today), Gmail app password (alerts from LinkedIn, Naukri, Indeed,
-            Foundit, Internshala) and the RapidAPI and Adzuna keys. {s.check} more jobs below do not state experience.
+            Only {s.main} of your {target} today. Try 48 hours, or tick "Show jobs that do not state experience" below.
+            New jobs arrive every hour from company sites, fresher blogs and Telegram channels.
           </div>
         )}
       </div>
-      {err && <p className="error">{err}</p>}
+      {err && <div className="card"><p className="error">{err}</p><button onClick={reload}>Try again</button></div>}
       {!data && !err && <div className="spinner" />}
       {data?.note && <div className="card empty"><p>{data.note}</p></div>}
       {data && data.hits.map((h, i) => (

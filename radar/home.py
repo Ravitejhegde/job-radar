@@ -259,6 +259,11 @@ def restore(base: Path, name: str) -> Path:
             if base.resolve() not in target.parents or info.filename.startswith(".env"):
                 continue  # ignore anything that would land outside the data home
             target.parent.mkdir(parents=True, exist_ok=True)
+            if target.suffix == ".db":  # stale WAL files would not match the restored database
+                for extra in (target.with_name(target.name + "-wal"),
+                              target.with_name(target.name + "-shm")):
+                    with contextlib.suppress(OSError):
+                        extra.unlink()
             with z.open(info) as fsrc, open(target, "wb") as fdst:
                 shutil.copyfileobj(fsrc, fdst)
     return safety

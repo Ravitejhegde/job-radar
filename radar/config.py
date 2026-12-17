@@ -258,6 +258,16 @@ class BlogsConfig(_Strict):
     ])
 
 
+class TelegramConfig(_Strict):
+    """Public fresher-job Telegram channels, read from t.me/s/<channel> (no account needed)."""
+
+    enabled: bool = True
+    channels: list[str] = Field(default_factory=lambda: [
+        "freshersdunia", "campusdrivejobs", "FreshersHunt", "computer_engineering_data",
+        "offcampusjobs4u", "freshersnow",
+    ])
+
+
 class BraveConfig(_Strict):
     """Brave Search API (BRAVE_API_KEY): ATS job pages posted in the last day."""
 
@@ -324,6 +334,7 @@ class Config(_Strict):
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     blogs: BlogsConfig = Field(default_factory=BlogsConfig)
     brave: BraveConfig = Field(default_factory=BraveConfig)
+    telegram: TelegramConfig = Field(default_factory=TelegramConfig)
     email: EmailConfig = Field(default_factory=EmailConfig)
     screening: ScreeningConfig = Field(default_factory=ScreeningConfig)
     tracking: TrackingConfig = Field(default_factory=TrackingConfig)

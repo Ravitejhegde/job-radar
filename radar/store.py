@@ -143,8 +143,15 @@ class Store:
         self.path = str(path)
         self.aliases = aliases or {}
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path)
+        # Wait for a running search instead of failing with "database is locked", and use WAL
+        # so the pages can read while the hourly search writes.
+        self.db = sqlite3.connect(self.path, timeout=60)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA busy_timeout = 60000")
+        try:
+            self.db.execute("PRAGMA journal_mode = WAL")
+        except sqlite3.OperationalError:
+            pass  # another connection holds the database; WAL is set next time
         self.db.execute("PRAGMA foreign_keys = ON")
         self._migrate()
 
@@ -163,6 +170,8 @@ class Store:
         if version < 1:
             self.db.executescript(_SCHEMA)
             version = 1
+        elif version >= SCHEMA_VERSION:
+            return  # up to date: opening to read must not write (a search may be writing)
         for v in range(version + 1, SCHEMA_VERSION + 1):
             self.db.executescript(_MIGRATIONS[v])
         self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

@@ -80,7 +80,7 @@ def test_get_json_404_raises_notfound():
         raise AssertionError("expected NotFound")
 
 
-def test_adzuna_without_keys_reports_error(monkeypatch):
+def test_sources_needing_a_signup_are_off_without_keys(monkeypatch):
     monkeypatch.delenv("RAPIDAPI_KEY", raising=False)
     monkeypatch.delenv("ADZUNA_APP_ID", raising=False)
     monkeypatch.delenv("ADZUNA_APP_KEY", raising=False)
@@ -94,5 +94,4 @@ def test_adzuna_without_keys_reports_error(monkeypatch):
 
     results = asyncio.run(run())
     by_source = {r.source: r for r in results if r.source in {"adzuna", "jsearch"}}
-    assert "not set" in by_source["adzuna"].error
-    assert "RAPIDAPI_KEY not set" in by_source["jsearch"].error
+    assert by_source == {}  # no key: quietly off, no error lines

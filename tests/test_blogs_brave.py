@@ -91,3 +91,40 @@ def test_brave_reads_ats_json_and_remembers_board(tmp_path, monkeypatch):
     assert jobs[0].apply_url.endswith("/apply")
     assert jobs[1].source == "brave" and "darwinbox" in jobs[1].url
     assert json.loads((tmp_path / "found.json").read_text())["lever"] == {"acme": "acme"}
+
+
+TG = """<div class="tgme_widget_message_wrap"><div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="freshersdunia/3683">
+<div class="tgme_widget_message_bubble"><div class="tgme_widget_message_text js-message_text" dir="auto">
+<b>Wipro Off Campus Drive 2026 | Developer</b><br/><br/>Batch: 2025 / 2026<br/>Experience: Freshers<br/>Location: Bengaluru<br/>
+Apply Link: <a href="https://careers.wipro.com/job/Bengaluru-Developer/123456789/" target="_blank">https://careers.wipro.com/job/Bengaluru-Developer/123456789/</a><br/>
+Join: <a href="https://t.me/freshersdunia">@freshersdunia</a></div>
+<div class="tgme_widget_message_footer"><a class="tgme_widget_message_date" href="https://t.me/freshersdunia/3683"><time datetime="2026-12-17T08:10:00+00:00" class="time">08:10</time></a></div>
+</div></div></div>
+<div class="tgme_widget_message_wrap"><div class="tgme_widget_message js-widget_message" data-post="freshersdunia/3684">
+<div class="tgme_widget_message_text js-message_text">Good morning everyone!</div></div></div>"""
+
+
+def test_telegram_preview_posts_become_jobs():
+    from radar.sources import telegram
+
+    jobs = telegram.parse("freshersdunia", TG)
+    assert len(jobs) == 1
+    j = jobs[0]
+    assert j.company == "Wipro" and j.title == "Developer"
+    assert j.apply_url == "https://careers.wipro.com/job/Bengaluru-Developer/123456789/"
+    assert "bengaluru" in j.cities and j.posted_at.hour == 8
+    assert "Freshers" in j.description
+
+
+def test_store_reads_while_a_search_writes(tmp_path):
+    import sqlite3
+
+    from radar.store import Store
+
+    db = tmp_path / "jobs.db"
+    Store(db).close()
+    w = sqlite3.connect(db, isolation_level=None)
+    w.execute("BEGIN IMMEDIATE")
+    with Store(db) as s:  # used to fail with "database is locked"
+        assert s.recent(days=3) == []
+    w.execute("ROLLBACK")

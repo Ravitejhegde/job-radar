@@ -11,7 +11,7 @@ from radar import quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
-from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters
+from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters, telegram
 from radar.sources.base import SourceError, SourceResult
 
 
@@ -19,6 +19,15 @@ def found_boards_file():  # noqa: ANN201
     from radar.home import home
 
     return home() / "found_boards.json"
+
+
+def _has_key(mod) -> bool:  # noqa: ANN001
+    import os
+
+    if mod is adzuna:
+        return bool(os.environ.get("ADZUNA_APP_ID", "").strip()
+                    and os.environ.get("ADZUNA_APP_KEY", "").strip())
+    return bool(mod.api_key())
 
 
 def make_client(cfg: Config) -> httpx.AsyncClient:
@@ -58,8 +67,8 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
         ]
         results = list(await asyncio.gather(*tasks))
         for mod, sub in ((adzuna, cfg.adzuna), (jsearch, cfg.jsearch)):
-            if not sub.enabled:
-                continue
+            if not sub.enabled or not _has_key(mod):
+                continue  # optional source that needs a sign-up: off without its key
             left = quota.remaining(mod.NAME, sub.max_calls_per_day)
             if left <= 0:
                 results.append(SourceResult(mod.NAME, "all", error="daily free-plan budget used"))
@@ -76,7 +85,12 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 results.extend(await blogs.fetch_all(client, cfg.blogs.feeds))
             except Exception as exc:  # noqa: BLE001
                 results.append(SourceResult(blogs.NAME, "all", error=f"unexpected {exc}"))
-        if cfg.brave.enabled:
+        if cfg.telegram.enabled and cfg.telegram.channels:
+            try:
+                results.extend(await telegram.fetch_all(client, cfg.telegram.channels))
+            except Exception as exc:  # noqa: BLE001
+                results.append(SourceResult(telegram.NAME, "all", error=f"unexpected {exc}"))
+        if cfg.brave.enabled and brave.api_key():
             left = quota.remaining(brave.NAME, cfg.brave.max_calls_per_day)
             if left <= 0:
                 results.append(SourceResult(brave.NAME, "all", error="daily budget used"))

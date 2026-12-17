@@ -127,7 +127,7 @@ function SourceKeys() {
   if (!st) return null
   return (
     <section className="card">
-      <h3>Job sources (more jobs every day)</h3>
+      <h3>Optional extra sources (only if you ever sign up; Job Radar works fine without them)</h3>
       <p className="sub">Keys are saved only on this PC, in your data folder. Used today: Brave {st.used_today.brave}, JSearch {st.used_today.jsearch}, Adzuna {st.used_today.adzuna}.</p>
       <form className="grid" onSubmit={save}>
         {SOURCE_KEYS.map(([k, label, hint]) => (

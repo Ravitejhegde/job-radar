@@ -439,7 +439,7 @@ CREATE TABLE IF NOT EXISTS checks (
 def connect(path: str | Path = DB_PATH) -> sqlite3.Connection:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(p)
+    con = sqlite3.connect(p, timeout=60)
     con.row_factory = sqlite3.Row
     con.executescript(_SCHEMA)
     return con

@@ -498,7 +498,7 @@ def _ai_excerpt(text: str, limit: int = 1400) -> str:
 def _ai_db(path):  # noqa: ANN001 - str | Path
     import sqlite3
 
-    db = sqlite3.connect(str(path), timeout=10)
+    db = sqlite3.connect(str(path), timeout=60)
     db.execute("CREATE TABLE IF NOT EXISTS level_ai (job_id INTEGER PRIMARY KEY, level TEXT, "
                "min_years REAL, reason TEXT, checked_at TEXT)")
     return db

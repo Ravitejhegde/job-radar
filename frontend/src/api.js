@@ -6,8 +6,15 @@ export async function api(path, options = {}) {
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   })
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
-  if (!res.ok) throw new Error((data && data.detail) || `HTTP ${res.status}`)
+  let data = null
+  try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
+  if (!res.ok) {
+    const detail = data && data.detail
+    throw new Error(typeof detail === 'string' ? detail
+      : res.status >= 500 ? `Job Radar had a problem (error ${res.status}). Try again; if it keeps happening, send a photo of the Job Radar black window.`
+      : `Request failed (error ${res.status})`)
+  }
+  if (data === null && text) throw new Error('Job Radar sent an unreadable answer. Try again.')
   return data
 }
 

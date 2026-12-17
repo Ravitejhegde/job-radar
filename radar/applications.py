@@ -66,7 +66,7 @@ _SALARY = re.compile(r"(?:₹|rs\.?|inr)\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?"
 
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path, timeout=60)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(_SCHEMA)
