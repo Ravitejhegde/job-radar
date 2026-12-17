@@ -56,6 +56,7 @@ export default function SetupTab({ onChanged }) {
           </div>
         )}
       </section>
+      <ScheduleCard />
       <DataCard />
       <section className="card">
         <h3>Or add the key by hand (ಕೀ ಸೇರಿಸುವುದು ಹೇಗೆ)</h3>
@@ -162,6 +163,42 @@ function DataCard() {
           </table>
         </details>
       )}
+    </section>
+  )
+}
+
+function ScheduleCard() {
+  const [d, setD] = useState(null)
+  const [msg, setMsg] = useState('')
+  const load = () => get('/api/data').then((x) => setD(x.settings))
+  useEffect(() => { load() }, [])
+  if (!d) return null
+  const save = async (changes) => {
+    try { await post('/api/settings', changes); setMsg('Saved.'); load() } catch (e) { setMsg(e.message) }
+  }
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported'
+  return (
+    <section className="card">
+      <h3>Automatic job search</h3>
+      <p className="hint">While Job Radar is open (even minimised), it looks for new jobs on its own.</p>
+      <div className="grid">
+        <Field label="Search private jobs every">
+          <select value={d.fetch_every_minutes} onChange={(e) => save({ fetch_every_minutes: Number(e.target.value) })}>
+            {[[0, 'Off'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Field>
+        <Field label="Check government sites every">
+          <select value={d.govt_every_hours} onChange={(e) => save({ govt_every_hours: Number(e.target.value) })}>
+            {[[0, 'Off'], [6, '6 hours'], [12, '12 hours'], [24, '1 day']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Field>
+        <Field label="Windows notifications for new jobs">
+          {perm === 'granted' ? <span className="note">On</span>
+            : perm === 'denied' ? <span className="hint">Blocked in the browser settings for this site</span>
+            : <button onClick={() => Notification.requestPermission().then(() => setMsg('Done.'))}>Allow notifications</button>}
+        </Field>
+      </div>
+      <span className="note">{msg}</span>
     </section>
   )
 }

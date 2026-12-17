@@ -90,6 +90,10 @@ class Filters:
     any_skills: list[str] = field(default_factory=list)  # used for the match %
     company_tiers: list[int] = field(default_factory=list)  # 1, 2, 0 (= other); empty = any
     posted_within_days: int | None = None
+    posted_within_hours: int | None = None  # 24, 48, 72, 168 ... wins over days
+    sources: list[str] = field(default_factory=list)  # greenhouse, lever ...; empty = any
+    hide_btech_only: bool = False  # hide jobs that accept only B.E/B.Tech
+    batch_year: str = ""  # hide jobs that ask for other batch years
     keyword: str = ""
     exclude_companies: list[str] = field(default_factory=list)
     exclude_title_words: list[str] = field(default_factory=list)
@@ -107,6 +111,43 @@ class Hit:
     families: list[str]
     matched: list[str]
     match_pct: int
+
+
+_BTECH = re.compile(r"\b(b\.?\s?e\b|b\.?\s?tech|btech|bachelor of (engineering|technology))", re.I)
+_OTHER_DEGREE = re.compile(
+    r"\b(mca|m\.c\.a|master|m\.?\s?tech|m\.?\s?sc|bca|b\.?\s?sc|computer applications|"
+    r"any (graduate|degree|discipline|stream)|or equivalent|equivalent (degree|experience)|"
+    r"bachelor'?s? (degree|in computer)|degree in computer)", re.I)
+_BATCH = re.compile(r"(?:batch|pass(?:ed)?[- ]?out|graduat\w+|class of|passing year)"
+                    r"[^.\n]{0,40}?((?:20\d\d)(?:\s*(?:,|/|&|and|or|-|to)\s*20\d\d)*)", re.I)
+
+
+_BATCH_AFTER = re.compile(r"((?:20\d\d)(?:\s*(?:,|/|&|and|or|-|to)\s*20\d\d)*)\s*"
+                          r"(?:batch|pass(?:ed)?[- ]?outs?|graduates)", re.I)
+
+
+def degree_note(job: StoredJob) -> str:
+    """'btech_only' when the job names B.E/B.Tech and no other degree."""
+    text = f"{job.title} {job.description}"
+    if _BTECH.search(text) and not _OTHER_DEGREE.search(text):
+        return "btech_only"
+    return ""
+
+
+def batch_years(job: StoredJob) -> list[str]:
+    """Batch years the job asks for (e.g. '2024/2025 batch'), else []."""
+    years: set[str] = set()
+    text = job.description or ""
+    for m in [*_BATCH.finditer(text), *_BATCH_AFTER.finditer(text)]:
+        found = re.findall(r"20\d\d", m.group(1))
+        if len(found) == 2 and re.search(r"\d\s*(-|to)\s*20", m.group(1)):
+            found = [str(y) for y in range(int(found[0]), int(found[1]) + 1)][:6]
+        years.update(found)
+    return sorted(years)
+
+
+def posted_when(job: StoredJob) -> datetime | None:
+    return _when(job)
 
 
 def _when(job: StoredJob) -> datetime | None:
@@ -160,9 +201,19 @@ def search(jobs: list[StoredJob], f: Filters, now: datetime | None = None) -> li
             continue
         if f.company_tiers and (j.company_tier or 0) not in f.company_tiers:
             continue
-        if f.posted_within_days:
+        window = (timedelta(hours=f.posted_within_hours) if f.posted_within_hours
+                  else timedelta(days=f.posted_within_days) if f.posted_within_days else None)
+        if window:
             when = _when(j)
-            if when and when < now - timedelta(days=f.posted_within_days):
+            if when and when < now - window:
+                continue
+        if f.sources and not set(j.sources) & set(f.sources):
+            continue
+        if f.hide_btech_only and degree_note(j) == "btech_only":
+            continue
+        if f.batch_year:
+            asked = batch_years(j)
+            if asked and f.batch_year not in asked:
                 continue
         if f.must_skills and len(skill_hits(j, f.must_skills)) < len(f.must_skills):
             continue

@@ -11,7 +11,7 @@ import ApplyTab from './ApplyTab.jsx'
 import SetupTab from './SetupTab.jsx'
 import Dashboard from './Dashboard.jsx'
 import { ApplicationsTab, NumbersTab } from './TrackTabs.jsx'
-import { PageHeader, usePersist } from './ui.jsx'
+import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Find' },
@@ -36,6 +36,26 @@ export default function App() {
   const [theme, setTheme] = usePersist('theme', 'light')
   const [palette, setPalette] = useState(false)
   const [error, setError] = useState('')
+  const [toasts, setToasts] = useState([])
+  const [sched, setSched] = useState(null)
+  const loadSched = useCallback(() => get('/api/schedule').then(setSched).catch(() => {}), [])
+  useEffect(() => { loadSched(); const t = setInterval(loadSched, 60000); return () => clearInterval(t) }, [loadSched])
+  const toast = useCallback((text, tone) => {
+    const id = Math.random()
+    setToasts((t) => [...t, { id, text, tone }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000)
+  }, [])
+  useLiveEvents((ev) => {
+    loadSched()
+    if (ev.type !== 'task_done') return
+    const what = ev.name === 'private_fetch' ? 'Job search' : 'Government check'
+    if (ev.code !== 0) { toast(`${what} failed. Open the page to see why.`, 'bad'); return }
+    const msg = ev.name === 'private_fetch' ? `${ev.new ?? 0} new jobs found` : 'Government sites checked'
+    toast(msg, 'good')
+    if (ev.new > 0 && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('Job Radar', { body: msg, icon: '/favicon.png' })
+    }
+  })
   const refresh = useCallback(() => get('/api/meta').then(setMeta).catch((e) => setError(e.message)), [])
   useEffect(() => { refresh() }, [refresh])
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
@@ -86,11 +106,18 @@ export default function App() {
           <button className="searchbox" onClick={() => setPalette(true)}>
             <Search size={16} /><span>Search jobs or go to…</span><kbd>Ctrl K</kbd>
           </button>
+          {sched && (
+            <span className="status-chip" title={`Last search ${timeAgo(sched.last_private_fetch)}`}>
+              {sched.running.includes('private_fetch') ? <><span className="live" />Searching for jobs…</>
+                : sched.next_private_fetch ? <>Next search {new Date(sched.next_private_fetch).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</>
+                : 'Auto search off'}
+            </span>
+          )}
           <button className="icon-btn" title="Light / dark" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
         </header>
-        <main className="content">
+        <main className="content"><ErrorBoundary key={page}>
           {page === 'dashboard' && <Dashboard go={go} meta={meta} />}
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
@@ -99,8 +126,9 @@ export default function App() {
           {page === 'stats' && <><PageHeader title="Numbers" /><NumbersTab /></>}
           {page === 'profile' && <><PageHeader title="My profile" sub="Used to rank jobs and check government eligibility" /><ProfileTab meta={meta} onSaved={refresh} /></>}
           {page === 'setup' && <><PageHeader title="Settings" /><SetupTab onChanged={refresh} /></>}
-        </main>
+        </ErrorBoundary></main>
       </div>
+      <div className="toasts">{toasts.map((t) => <div key={t.id} className={'toast ' + (t.tone || '')}>{t.text}</div>)}</div>
       {palette && <Palette close={() => setPalette(false)} go={go} meta={meta} theme={theme} setTheme={setTheme} />}
     </div>
   )
@@ -153,4 +181,21 @@ function Palette({ close, go, meta, theme, setTheme }) {
       </div>
     </div>
   )
+}
+
+// Shows what went wrong on a page instead of a blank screen.
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { error: null } }
+  static getDerivedStateFromError(error) { return { error } }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="card empty">
+        <h3>This page hit an error</h3>
+        <pre style={{ textAlign: 'left', whiteSpace: 'pre-wrap' }}>{String(this.state.error && this.state.error.stack || this.state.error)}</pre>
+        <p className="muted">Press Ctrl+F5. If it stays, send a screenshot of this box.</p>
+        <button onClick={() => this.setState({ error: null })}>Try again</button>
+      </div>
+    )
+  }
 }

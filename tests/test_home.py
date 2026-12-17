@@ -91,3 +91,16 @@ def test_api(tmp_path, monkeypatch):
     assert c.post("/api/ai/key", json={"key": "bad key"}).status_code == 400
     st = c.get("/api/ai/status").json()
     assert st["key_found"] and st["models"][0] == "a/b:free"
+
+
+def test_import_skips_empty_new_folder_and_retries(tmp_path, monkeypatch):
+    monkeypatch.setattr(home.Path, "home", lambda: tmp_path)
+    new_app = tmp_path / "Downloads" / "job-radar-v6.2" / "job-radar"
+    new_app.mkdir(parents=True)
+    (new_app / "status.csv").write_text("date,company\n")  # template from the zip
+    base = tmp_path / "JobRadar"
+    base.mkdir()
+    home.save_meta(base, {"imported_from": ""})  # an earlier version found nothing
+    _old_app(tmp_path)
+    src = home.import_old(base, new_app)
+    assert "v4" in src and (base / "my_profile.json").exists()

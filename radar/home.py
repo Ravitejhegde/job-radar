@@ -63,7 +63,8 @@ def _write_json(path: Path, data: dict) -> None:
 
 
 def settings(base: Path) -> dict:
-    return {"backup_copy_dir": "", "start_with_windows": True, **_read_json(base / "settings.json")}
+    return {"backup_copy_dir": "", "start_with_windows": True, "fetch_every_minutes": 60,
+            "govt_every_hours": 6, "notify": True, **_read_json(base / "settings.json")}
 
 
 def save_settings(base: Path, changes: dict) -> dict:
@@ -77,11 +78,23 @@ def meta(base: Path) -> dict:
     return _read_json(base / "meta.json")
 
 
+def save_meta(base: Path, changes: dict) -> None:
+    _write_json(base / "meta.json", {**meta(base), **changes})
+
+
 # ---------------------------------------------------------------- first-run import
 
 
 def _has_data(folder: Path) -> bool:
-    return (folder / "data").is_dir() or (folder / "status.csv").is_file()
+    """Real user data: a profile, jobs or Apply kit, or a status.csv with applications in it."""
+    data = folder / "data"
+    if any((data / n).is_file() for n in ("my_profile.json", "jobs.db", "apply_kit.json")):
+        return True
+    st = folder / "status.csv"
+    try:
+        return st.is_file() and len(st.read_text(encoding="utf-8").strip().splitlines()) > 1
+    except OSError:
+        return False
 
 
 def old_installs(app_root: Path) -> list[Path]:
@@ -105,11 +118,19 @@ def old_installs(app_root: Path) -> list[Path]:
     return sorted(seen, key=newest, reverse=True)
 
 
+def _has_rows(path: Path) -> bool:
+    try:
+        return len(path.read_text(encoding="utf-8").strip().splitlines()) > 1
+    except OSError:
+        return False
+
+
 def import_old(base: Path, app_root: Path) -> str:
     """Copy data from the newest old app folder into the data home. Runs once."""
     m = meta(base)
-    if m.get("imported_from") is not None:
-        return ""
+    mine = any((base / n).exists() for n in ("my_profile.json", "jobs.db", "apply_kit.json"))
+    if m.get("imported_from") is not None and (mine or m.get("imported_from")):
+        return ""  # done before (an earlier version may have found nothing: then retry)
     found = old_installs(app_root)
     src = found[0] if found else None
     if src:
@@ -119,7 +140,7 @@ def import_old(base: Path, app_root: Path) -> str:
                 shutil.copy2(data / name, base / name)
         if (data / "resumes").is_dir() and not (base / "resumes").exists():
             shutil.copytree(data / "resumes", base / "resumes")
-        if (src / "status.csv").is_file() and not (base / "status.csv").exists():
+        if (src / "status.csv").is_file() and not _has_rows(base / "status.csv"):
             shutil.copy2(src / "status.csv", base / "status.csv")
         for env in (src / ".env", src / ".env.txt"):
             if env.is_file() and not (base / ".env").exists():

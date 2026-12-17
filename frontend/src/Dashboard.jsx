@@ -1,13 +1,23 @@
 import React, { useEffect, useState } from 'react'
 import { Briefcase, CalendarClock, Landmark, Send, Sparkles, TrendingUp } from 'lucide-react'
 import { get } from './api.js'
-import { Badge, Kpi, MatchBar, PageHeader, TaskButton, timeAgo } from './ui.jsx'
+import { Badge, Kpi, MatchBar, PageHeader, TaskButton, timeAgo, useOnEvent } from './ui.jsx'
 
 export default function Dashboard({ go, meta }) {
   const [d, setD] = useState(null)
-  const load = () => get('/api/dashboard').then(setD)
+  const [err, setErr] = useState('')
+  const load = () => get('/api/dashboard').then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [])
-  if (!d) return <div className="skeleton" />
+  useOnEvent((ev) => { if (ev.type === 'task_done') load() }, [])
+  if (err) return (
+    <div className="card empty">
+      <h3>The dashboard could not load</h3>
+      <p className="error">{err}</p>
+      <button className="primary" onClick={load}>Try again</button>
+    </div>
+  )
+  if (!d) return <><PageHeader title="Dashboard" sub="Loading…" /><div className="skeleton" /></>
+  const noJobs = !d.jobs || d.jobs.tracked_30d === undefined
   const j = d.jobs || {}
   const a = d.apps || {}
   return (
@@ -19,6 +29,14 @@ export default function Dashboard({ go, meta }) {
         <div className="callout">
           <b>Start here:</b> fill in your profile so Job Radar can rank jobs for you.{' '}
           <button className="primary" onClick={() => go('profile')}>Open My profile</button>
+        </div>
+      )}
+      {d.errors && d.errors.length > 0 && <p className="warn">Some parts could not load: {d.errors.join('; ')}</p>}
+      {noJobs && d.has_profile && (
+        <div className="card empty hero">
+          <h2>No jobs found yet</h2>
+          <p className="muted">Press the button: Job Radar searches every company on its list (1 to 3 minutes). After that it searches again every hour by itself.</p>
+          <TaskButton name="private_fetch" label="Find new jobs now" onDone={load} />
         </div>
       )}
       <div className="kpis">

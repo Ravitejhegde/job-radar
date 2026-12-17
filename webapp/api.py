@@ -6,8 +6,12 @@ outside calls are the job sources and, if you set a key, OpenRouter.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
 import mimetypes
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -17,10 +21,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -41,7 +45,14 @@ from radar.me import (
     save_profile,
 )
 from radar.report import location_text
-from radar.search import Filters, ai_fit, filters_from_profile, search
+from radar.search import (
+    Filters,
+    ai_fit,
+    batch_years,
+    degree_note,
+    filters_from_profile,
+    search,
+)
 from radar.store import Store, StoredJob
 from radar.tracking import (
     STATUSES,
@@ -94,6 +105,7 @@ async def lifespan(_app: FastAPI):
         print(f"Imported your data from {src} into {Paths.home}")
     home_mod.migrate(Paths.home)
     threading.Thread(target=_daily_backups, daemon=True).start()
+    threading.Thread(target=_scheduler, daemon=True).start()
     yield
 
 
@@ -116,6 +128,29 @@ def _env() -> None:
 # ---------------------------------------------------------------- background tasks
 
 
+class Bus:
+    """Live events for the screen (server-sent events). Thread-safe, last 200 kept."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.version = 0
+        self.items: list[tuple[int, dict[str, Any]]] = []
+
+    def publish(self, event: dict[str, Any]) -> None:
+        with self.lock:
+            self.version += 1
+            self.items = [*self.items[-199:], (self.version, {**event, "id": self.version,
+                          "at": datetime.now(UTC).isoformat(timespec="seconds")})]
+
+    def since(self, version: int) -> list[dict[str, Any]]:
+        with self.lock:
+            return [e for v, e in self.items if v > version]
+
+
+BUS = Bus()
+_NEW_RE = re.compile(r"(\d+) new")
+
+
 class Task:
     def __init__(self, name: str, args: list[str]) -> None:
         self.name, self.args = name, args
@@ -131,6 +166,7 @@ class Task:
         self.running, self.code, self.output = True, None, ""
         self.started, self.finished = datetime.now(UTC).isoformat(timespec="seconds"), None
         threading.Thread(target=self._run, daemon=True).start()
+        BUS.publish({"type": "task_started", "name": self.name})
 
     def _run(self) -> None:
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
@@ -145,6 +181,11 @@ class Task:
             self.code, self.output = 1, str(exc)
         self.running = False
         self.finished = datetime.now(UTC).isoformat(timespec="seconds")
+        m = _NEW_RE.search(self.output)
+        with contextlib.suppress(OSError):
+            home_mod.save_meta(Paths.home, {f"last_{self.name}": self.finished})
+        BUS.publish({"type": "task_done", "name": self.name, "code": self.code,
+                     "new": int(m.group(1)) if m else None})
 
     def state(self) -> dict[str, Any]:
         return {"name": self.name, "running": self.running, "started": self.started,
@@ -157,7 +198,9 @@ TASKS: dict[str, Task] = {}
 def _task(name: str) -> Task:
     if name == "private_fetch":
         args = ["-m", "radar", "--no-email", "--db", str(Paths.jobs_db),
-                "--profile", str(Paths.profile), "--status", str(Paths.status)]
+                "--status", str(Paths.status)]
+        if Paths.profile.exists():
+            args += ["--profile", str(Paths.profile)]
     elif name == "govt_check":
         args = ["-m", "radar.govt", "--db", str(Paths.govt_db)]
     else:
@@ -179,6 +222,93 @@ def start_task(name: str) -> dict[str, Any]:
 def task_state(name: str) -> dict[str, Any]:
     t = TASKS.get(name)
     return t.state() if t else {"name": name, "running": False, "code": None, "output": ""}
+
+
+# ---------------------------------------------------------------- schedule and live events
+
+SCHEDULE: dict[str, Any] = {"next_private_fetch": None, "next_govt_check": None}
+
+
+def _last(name: str) -> datetime | None:
+    raw = home_mod.meta(Paths.home).get(f"last_{name}")
+    try:
+        return datetime.fromisoformat(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def schedule_tick(now: datetime | None = None) -> list[str]:
+    """Start whatever is due. Called every minute by the scheduler thread."""
+    now = now or datetime.now(UTC)
+    st = home_mod.settings(Paths.home)
+    started = []
+    for name, every in (("private_fetch", timedelta(minutes=int(st["fetch_every_minutes"]))),
+                        ("govt_check", timedelta(hours=int(st["govt_every_hours"])))):
+        if every.total_seconds() <= 0:
+            SCHEDULE[f"next_{name}"] = None
+            continue
+        last = _last(name)
+        due = (last + every) if last else now
+        SCHEDULE[f"next_{name}"] = due.isoformat(timespec="seconds")
+        t = TASKS.get(name)
+        if due <= now and not (t and t.running):
+            _task(name).start()
+            started.append(name)
+            SCHEDULE[f"next_{name}"] = (now + every).isoformat(timespec="seconds")
+    return started
+
+
+def _scheduler() -> None:
+    threading.Event().wait(20)  # let the app open first
+    while True:
+        try:
+            schedule_tick()
+        except Exception as exc:  # noqa: BLE001 - keep the scheduler alive
+            print(f"scheduler: {exc}")
+        threading.Event().wait(60)
+
+
+@app.get("/api/schedule")
+def schedule() -> dict[str, Any]:
+    st = home_mod.settings(Paths.home)
+    m = home_mod.meta(Paths.home)
+    now = datetime.now(UTC)
+    for name, every in (("private_fetch", timedelta(minutes=int(st["fetch_every_minutes"]))),
+                        ("govt_check", timedelta(hours=int(st["govt_every_hours"])))):
+        if every.total_seconds() <= 0:
+            SCHEDULE[f"next_{name}"] = None
+        elif not SCHEDULE.get(f"next_{name}"):
+            last = _last(name)
+            SCHEDULE[f"next_{name}"] = max(now, last + every if last else now).isoformat(
+                timespec="seconds")
+    return {**SCHEDULE, "fetch_every_minutes": st["fetch_every_minutes"],
+            "govt_every_hours": st["govt_every_hours"],
+            "last_private_fetch": m.get("last_private_fetch"),
+            "last_govt_check": m.get("last_govt_check"),
+            "running": [n for n, t in TASKS.items() if t.running]}
+
+
+@app.get("/api/events")
+async def events(request: Request, since: int = 0) -> StreamingResponse:
+    """Server-sent events: task started/finished, new jobs found. The screen updates live."""
+
+    async def stream():
+        seen = since or BUS.version
+        yield f"retry: 3000\ndata: {json.dumps({'type': 'hello', 'id': seen})}\n\n"
+        quiet = 0
+        while not await request.is_disconnected():
+            items = BUS.since(seen)
+            for e in items:
+                seen = e["id"]
+                yield f"data: {json.dumps(e)}\n\n"
+            quiet = 0 if items else quiet + 1
+            if quiet >= 15:
+                quiet = 0
+                yield ": ping\n\n"
+            await asyncio.sleep(1)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
 
 
 # ---------------------------------------------------------------- meta and profile
@@ -262,6 +392,12 @@ class SearchIn(BaseModel):
     min_score: int = 0
     min_match: int = 0
     show_tracked: bool = False
+    hours: int = 0  # posted within N hours (24, 48, 72, 168, 720); 0 = use days
+    sources: list[str] = []
+    hide_btech_only: bool = False
+    batch_year: str = ""
+    offset: int = 0
+    limit: int = 100
 
 
 def _job_row(j: StoredJob) -> dict[str, Any]:
@@ -273,30 +409,40 @@ def _job_row(j: StoredJob) -> dict[str, Any]:
 
 @app.post("/api/private/search")
 def private_search(body: SearchIn) -> dict[str, Any]:
+    """Every matching job, best first, a page at a time (no fixed limit)."""
     p = _need_profile()
     if not Paths.jobs_db.exists():
-        return {"total": 0, "hits": [], "note": "No jobs yet. Press 'Fetch new jobs'."}
+        return {"total": 0, "total_hits": 0, "hits": [], "sources": [],
+                "note": "No jobs yet. Press 'Find new jobs'."}
     base = filters_from_profile(p)
+    window_days = -(-body.hours // 24) if body.hours else body.days
     f = Filters(
         cities=[CITY_KEY.get(c, c.lower()) for c in body.cities],
         include_remote=body.include_remote, levels=body.levels, families=body.families,
         job_types=body.job_types, work_modes=body.work_modes, must_skills=body.must_skills,
         any_skills=p.career.skills.all()[:30], company_tiers=body.tiers,
-        posted_within_days=body.days, keyword=body.keyword,
+        posted_within_days=None if body.hours else body.days,
+        posted_within_hours=body.hours or None, keyword=body.keyword,
         exclude_companies=body.exclude_companies, exclude_title_words=base.exclude_title_words,
         verdicts=body.verdicts, min_score=body.min_score, min_match=body.min_match,
+        sources=body.sources, hide_btech_only=body.hide_btech_only, batch_year=body.batch_year,
     )
     with Store(Paths.jobs_db) as store:
-        jobs = store.recent(days=max(body.days, 1), include_skipped="skip" in body.verdicts)
+        # posted dates can be older than when we first saw a job: look a bit further back
+        jobs = store.recent(days=max(window_days + 3, 4), include_skipped="skip" in body.verdicts)
     if not body.show_tracked:
         jobs, _ = split_tracked(jobs, read_status(Paths.status))
     hits = search(jobs, f)
+    sources = sorted({s for j in jobs for s in j.sources})
+    page = hits[max(body.offset, 0): max(body.offset, 0) + max(1, min(body.limit, 500))]
     return {
-        "total": len(jobs),
+        "total": len(jobs), "total_hits": len(hits), "offset": body.offset, "sources": sources,
         "hits": [
             {**_job_row(h.job), "level": h.level, "type": h.job_type, "mode": h.work_mode,
-             "families": h.families, "matched": h.matched, "match": h.match_pct}
-            for h in hits[:500]
+             "families": h.families, "matched": h.matched, "match": h.match_pct,
+             "degree": degree_note(h.job), "batches": batch_years(h.job),
+             "strong": h.match_pct >= 20 or h.job.score >= 60}
+            for h in page
         ],
     }
 
@@ -586,6 +732,27 @@ def dashboard() -> dict[str, Any]:
     """Everything the Dashboard page shows, in one call."""
     out: dict[str, Any] = {"has_profile": Paths.profile.exists(), "jobs": {}, "top": [],
                            "govt": {}, "closing": [], "apps": {}, "follow_ups": []}
+    errors: list[str] = []
+    out["errors"] = errors
+    try:
+        _dash_jobs(out)
+    except Exception as exc:  # noqa: BLE001 - show the rest of the dashboard anyway
+        errors.append(f"jobs: {exc}")
+    try:
+        _dash_govt(out)
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"government: {exc}")
+    try:
+        entries = read_entries(Paths.status)
+        out["apps"] = asdict(week_stats(entries, date.today()))
+        out["follow_ups"] = [asdict(e) for e in follow_ups(read_status(Paths.status),
+                                                           date.today())]
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"applications: {exc}")
+    return out
+
+
+def _dash_jobs(out: dict[str, Any]) -> None:
     if Paths.jobs_db.exists():
         with Store(Paths.jobs_db) as store:
             recent = store.recent(days=30)
@@ -599,9 +766,12 @@ def dashboard() -> dict[str, Any]:
                 res = private_search(SearchIn(cities=d["cities"], families=d["families"],
                                               job_types=d["job_types"], days=7))
                 out["top"] = res["hits"][:8]
-                out["jobs"]["matching_7d"] = len(res["hits"])
+                out["jobs"]["matching_7d"] = res["total_hits"]
             except HTTPException:
                 pass
+
+
+def _dash_govt(out: dict[str, Any]) -> None:
     if Paths.govt_db.exists():
         g = govt_notices()
         rows = g["rows"]
@@ -610,10 +780,6 @@ def dashboard() -> dict[str, Any]:
         out["closing"] = sorted(
             [r for r in rows if r["days_left"] is not None and 0 <= r["days_left"] <= 14
              and r["status"] != "not_eligible"], key=lambda r: r["days_left"])[:8]
-    entries = read_entries(Paths.status)
-    out["apps"] = asdict(week_stats(entries, date.today()))
-    out["follow_ups"] = [asdict(e) for e in follow_ups(read_status(Paths.status), date.today())]
-    return out
 
 
 # ---------------------------------------------------------------- data home and backups
@@ -672,11 +838,16 @@ def data_upload(body: UploadIn) -> dict[str, Any]:
 class SettingsIn(BaseModel):
     backup_copy_dir: str | None = None
     start_with_windows: bool | None = None
+    fetch_every_minutes: int | None = None
+    govt_every_hours: int | None = None
+    notify: bool | None = None
 
 
 @app.post("/api/settings")
 def save_settings(body: SettingsIn) -> dict[str, Any]:
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
+    if changes.get("fetch_every_minutes"):
+        changes["fetch_every_minutes"] = max(15, changes["fetch_every_minutes"])  # be polite
     if changes.get("backup_copy_dir") and not Path(changes["backup_copy_dir"]).is_dir():
         raise HTTPException(400, "That folder does not exist on this PC.")
     return home_mod.settings(Paths.home) | home_mod.save_settings(Paths.home, changes)
@@ -699,7 +870,8 @@ def index() -> FileResponse:
     page = STATIC / "index.html"
     if not page.exists():
         raise HTTPException(500, "Frontend not built: run `npm run build` in frontend/")
-    return FileResponse(page)
+    # never cache the page itself: after an update it must point at the new files
+    return FileResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/favicon.png", include_in_schema=False)

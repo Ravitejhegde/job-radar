@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { get, post } from './api.js'
-import { Badge, Chips, Field, MatchBar, TaskButton, usePersist } from './ui.jsx'
+import { Badge, Chips, Field, MatchBar, TaskButton, useOnEvent, usePersist } from './ui.jsx'
 
 const LEVELS = ['fresher', 'entry', 'unclear', 'intern', 'senior']
-const TIERS = [{ value: 1, label: 'Tier 1' }, { value: 2, label: 'Tier 2' }, { value: 0, label: 'Other' }]
+const TIERS = [{ value: 1, label: 'Top companies' }, { value: 2, label: 'Well-known' }, { value: 0, label: 'Other' }]
+const POSTED = [[24, '24 hours'], [48, '48 hours'], [72, '3 days'], [168, '7 days'], [336, '14 days'], [720, '30 days'], [1440, '60 days']]
+const PAGE = 100
 
 export default function PrivateTab({ meta, goProfile }) {
   const [f, setF] = usePersist('private.filters', null) // remembered between visits
@@ -19,17 +21,36 @@ export default function PrivateTab({ meta, goProfile }) {
       setF((cur) => cur || {
         cities: d.cities, include_remote: d.include_remote, levels: d.levels,
         families: d.families, job_types: d.job_types, work_modes: d.work_modes,
-        must_skills: [], tiers: [], days: 14, keyword: '',
+        must_skills: [], tiers: [], days: 14, hours: 168, keyword: '', sources: [], hide_btech_only: false, batch_year: '',
         exclude_companies: d.exclude_companies, verdicts: ['apply', 'maybe'],
         min_score: 0, min_match: 0, show_tracked: false,
       })
     })
   }, [meta.has_profile])
 
+  const [presets, setPresets] = usePersist('private.presets', [])
+  const [more, setMore] = useState(false)
   const run = () => {
     if (!f) return
-    post('/api/private/search', f).then(setRes).catch((e) => setError(e.message))
+    setError('')
+    post('/api/private/search', { ...f, hours: f.hours || 168, offset: 0, limit: PAGE })
+      .then(setRes).catch((e) => setError(e.message))
   }
+  const loadMore = () => {
+    if (!res || more || res.hits.length >= res.total_hits) return
+    setMore(true)
+    post('/api/private/search', { ...f, hours: f.hours || 168, offset: res.hits.length, limit: PAGE })
+      .then((r) => setRes((cur) => ({ ...cur, hits: [...cur.hits, ...r.hits] })))
+      .finally(() => setMore(false))
+  }
+  const sentinel = useRef(null)
+  useEffect(() => {
+    if (!sentinel.current) return
+    const io = new IntersectionObserver((es) => es[0].isIntersecting && loadMore(), { rootMargin: '400px' })
+    io.observe(sentinel.current)
+    return () => io.disconnect()
+  })
+  useOnEvent((ev) => { if (ev.type === 'task_done' && ev.name === 'private_fetch') run() }, [f])
   useEffect(() => {
     const t = setTimeout(run, 250)
     return () => clearTimeout(t)
@@ -48,7 +69,29 @@ export default function PrivateTab({ meta, goProfile }) {
   return (
     <div className="split">
       <aside className="filters card">
-        <TaskButton name="private_fetch" label="Fetch new jobs" onDone={run} />
+        <TaskButton name="private_fetch" label="Find new jobs now" onDone={run} />
+        <Field label="Posted within">
+          <div className="seg">
+            {POSTED.slice(0, 4).map(([h, l]) => (
+              <button key={h} type="button" className={(f.hours || 168) === h ? 'on' : ''} onClick={() => set('hours')(h)}>{l}</button>
+            ))}
+          </div>
+          <select style={{ marginTop: 6 }} value={f.hours || 168} onChange={(e) => set('hours')(Number(e.target.value))}>
+            {POSTED.map(([h, l]) => <option key={h} value={h}>{l}</option>)}
+          </select>
+        </Field>
+        <div className="presets">
+          {presets.map((p) => (
+            <span key={p.name} className="preset">
+              <button type="button" onClick={() => setF({ ...p.f })}>{p.name}</button>
+              <button type="button" title="Delete" onClick={() => setPresets(presets.filter((x) => x.name !== p.name))}>×</button>
+            </span>
+          ))}
+          <button type="button" className="ghost" onClick={() => {
+            const name = window.prompt('Name for these filters, e.g. Bengaluru fresher 48h')
+            if (name) setPresets([...presets.filter((x) => x.name !== name), { name, f }])
+          }}>+ Save filters</button>
+        </div>
         <Chips label="City" options={meta.options.cities} value={f.cities} onChange={set('cities')} />
         <label className="check"><input type="checkbox" checked={f.include_remote} onChange={(e) => set('include_remote')(e.target.checked)} /> Include remote India</label>
         <Chips label="Experience level" options={LEVELS} value={f.levels} onChange={set('levels')} />
@@ -57,10 +100,12 @@ export default function PrivateTab({ meta, goProfile }) {
         <Chips label="Work mode" options={meta.options.work_modes} value={f.work_modes} onChange={set('work_modes')} />
         <Chips label="Must mention" options={skills} value={f.must_skills} onChange={set('must_skills')} />
         <Chips label="Company tier" options={TIERS} value={f.tiers} onChange={set('tiers')} />
-        <Field label="Posted within">
-          <select value={f.days} onChange={(e) => set('days')(Number(e.target.value))}>
-            {[1, 3, 7, 14, 30, 60].map((d) => <option key={d} value={d}>{d} days</option>)}
-          </select>
+        {res && res.sources && res.sources.length > 1 && (
+          <Chips label="Source" options={res.sources} value={f.sources || []} onChange={set('sources')} />
+        )}
+        <label className="check"><input type="checkbox" checked={!!f.hide_btech_only} onChange={(e) => set('hide_btech_only')(e.target.checked)} /> Hide B.E/B.Tech-only jobs</label>
+        <Field label="My batch year" hint="Hides jobs that ask only for other batches">
+          <input value={f.batch_year || ''} placeholder="e.g. 2025" onChange={(e) => set('batch_year')(e.target.value.replace(/\D/g, '').slice(0, 4))} />
         </Field>
         <Field label={`Min skill match: ${f.min_match}%`}>
           <input type="range" min="0" max="100" step="5" value={f.min_match} onChange={(e) => set('min_match')(Number(e.target.value))} />
@@ -79,25 +124,36 @@ export default function PrivateTab({ meta, goProfile }) {
         {error && <p className="error">{error}</p>}
         {res && (
           <>
-            <p className="hint">{res.note || `${res.hits.length} of ${res.total} recent jobs match. Best match with your skills first.`}</p>
+            <p className="hint">{res.note || `${res.total_hits} jobs match, best first. Showing ${res.hits.length}.`}</p>
             <table>
               <thead>
                 <tr><th>Match</th><th>Score</th><th>Job</th><th>Where</th><th>Level</th><th>Type</th><th>Your skills found</th></tr>
               </thead>
               <tbody>
-                {res.hits.map((h) => (
-                  <tr key={h.id} className={pick && pick.id === h.id ? 'sel' : ''} onClick={() => setPick(h)}>
+                {res.hits.map((h, n) => (
+                  <React.Fragment key={h.id}>
+                  {!h.strong && (n === 0 || res.hits[n - 1].strong) && (
+                    <tr className="group-row"><td colSpan={7}>Lower relevance: still shown, never hidden</td></tr>
+                  )}
+                  <tr className={pick && pick.id === h.id ? 'sel' : ''} onClick={() => setPick(h)}>
                     <td><MatchBar value={h.match} /></td>
                     <td><Badge kind={h.verdict}>{h.score}</Badge></td>
                     <td><b>{h.title}</b>{h.new && <span className="new">NEW</span>}<div className="sub">{h.company}{h.tier === 1 ? ' ★' : ''}</div></td>
                     <td>{h.where}<div className="sub">{h.mode}</div></td>
                     <td>{h.level}</td>
                     <td>{h.type}</td>
-                    <td className="sub">{h.matched.join(', ')}</td>
+                    <td className="sub">{h.matched.join(', ')}
+                      {h.degree === 'btech_only' && <div><span className="badge skip">B.Tech only</span></div>}
+                      {h.batches.length > 0 && <div><span className="badge">Batch {h.batches.join(', ')}</span></div>}
+                    </td>
                   </tr>
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>
+            <div ref={sentinel} className="hint" style={{ padding: 12, textAlign: 'center' }}>
+              {res.hits.length < res.total_hits ? (more ? 'Loading more…' : <button onClick={loadMore}>Load more</button>) : res.total_hits > 0 && 'That is every matching job.'}
+            </div>
           </>
         )}
       </section>
@@ -134,7 +190,7 @@ function JobDrawer({ hit, ai, onClose, onMarked }) {
         <button onClick={() => mark('applied')}>Mark applied</button>
         <button onClick={() => mark('not_interested')}>Not interested</button>
       </div>
-      <p className="hint">Form filler: <code>uv run python -m assist apply {hit.id}</code></p>
+
       {ai && <button disabled={busy} onClick={checkFit}>{busy ? 'Asking AI…' : 'AI fit check'}</button>}
       {fit && (fit.error ? <p className="error">{fit.error}</p> : (
         <div className="card fit">

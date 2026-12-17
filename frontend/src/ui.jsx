@@ -65,7 +65,12 @@ export function TaskButton({ name, label, onDone }) {
       setState(s)
       if (s.running) poll()
     })
-    return () => clearTimeout(timer.current)
+    const onEvent = (e) => {
+      const ev = e.detail
+      if (ev.name === name && ev.type === 'task_started') { clearTimeout(timer.current); poll() }
+    }
+    window.addEventListener('jr:event', onEvent)
+    return () => { clearTimeout(timer.current); window.removeEventListener('jr:event', onEvent) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name])
   const start = async () => {
@@ -128,4 +133,30 @@ export function timeAgo(iso) {
   if (s < 3600) return `${Math.round(s / 60)} min ago`
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   return `${Math.round(s / 86400)} days ago`
+}
+
+// Live events from the app (server-sent). Components listen to the 'jr:event' window event.
+export function useLiveEvents(onEvent) {
+  React.useEffect(() => {
+    const es = new EventSource('/api/events')
+    es.onmessage = (m) => {
+      try {
+        const ev = JSON.parse(m.data)
+        if (ev.type === 'hello') return
+        window.dispatchEvent(new CustomEvent('jr:event', { detail: ev }))
+        onEvent && onEvent(ev)
+      } catch { /* ignore */ }
+    }
+    return () => es.close()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+}
+
+export function useOnEvent(handler, deps) {
+  React.useEffect(() => {
+    const f = (e) => handler(e.detail)
+    window.addEventListener('jr:event', f)
+    return () => window.removeEventListener('jr:event', f)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
 }
