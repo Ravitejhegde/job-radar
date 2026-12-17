@@ -100,6 +100,8 @@ class AtsCompanies(_Strict):
     ashby: list[Board] = Field(default_factory=list)
     smartrecruiters: list[Board] = Field(default_factory=list)
     workable: list[Board] = Field(default_factory=list)
+    workday: list[Board] = Field(default_factory=list)  # "host/tenant/site"
+    amazon: list[Board] = Field(default_factory=list)  # "india" (or an amazon.jobs category)
 
     def count(self) -> int:
         return sum(len(getattr(self, f)) for f in type(self).model_fields)

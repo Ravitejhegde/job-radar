@@ -164,3 +164,12 @@ Your files: `data/apply_kit.json` (form answers), `data/resumes/` (resumes), `da
 (government notices), `status.csv` (your applications). `data/` and `.env` are git-ignored.
 
 The plan behind all this is in `docs/official-sources-plan.md`.
+
+## v6.7: ಹೆಚ್ಚು ಕಂಪನಿಗಳು (More companies)
+
+- `tools/companies.txt` ನಲ್ಲಿ ಈಗ ~375 ಕಂಪನಿಗಳು (ಭಾರತದ startup ಗಳು, product ಕಂಪನಿಗಳು, IT ಸೇವಾ ಕಂಪನಿಗಳು).
+  ಪ್ರತಿ ಗಂಟೆಯ ಹುಡುಕಾಟದಲ್ಲಿ 40 ಹೆಸರುಗಳ job board ಹುಡುಕುತ್ತದೆ, ಹೀಗಾಗಿ ಸುಮಾರು 10 ಗಂಟೆಗಳಲ್ಲಿ ಎಲ್ಲವೂ ಸೇರುತ್ತವೆ.
+- `official_boards.yaml`: NVIDIA, Walmart, Intel, Adobe, Salesforce, Cisco ಸೇರಿ 40 ಕಂಪನಿಗಳ ಸ್ವಂತ Workday
+  career site ಗಳು ಮತ್ತು amazon.jobs (ಭಾರತದ ಕೆಲಸಗಳು ಮಾತ್ರ, ಕಳೆದ 7 ದಿನಗಳದ್ದು).
+- ಯಾವುದಾದರೂ site ವಿಳಾಸ ಬದಲಾಗಿದ್ದರೆ ಹುಡುಕಾಟದ output ನಲ್ಲಿ "failed" ಎಂದು ಕಾಣುತ್ತದೆ. ಆ ಸಾಲನ್ನು
+  `official_boards.yaml` ನಲ್ಲಿ ಸರಿಪಡಿಸಿ ಅಥವಾ ಅಳಿಸಿ.

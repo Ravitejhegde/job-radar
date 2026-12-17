@@ -79,4 +79,5 @@ def test_ensure_boards_uses_cache(tmp_path):
     cfg = ensure_boards(Config(), tmp_path, tmp_path / "unused.txt")
     assert cfg.companies.workable[0].slug == "acmelabs"
     configured = Config.model_validate({"companies": {"lever": ["x"]}})
-    assert ensure_boards(configured, tmp_path, tmp_path / "unused.txt") is configured
+    mine = ensure_boards(configured, tmp_path, tmp_path / "unused.txt")
+    assert [b.slug for b in mine.companies.lever] == ["x"]  # your own list wins

@@ -85,3 +85,300 @@ Bosch
 Canva
 Sumo Logic
 Deliveroo
+
+# More Indian product companies, startups and unicorns (added in v6.7)
+Navi
+CoinDCX
+CoinSwitch
+Upstox
+INDmoney
+Scripbox
+Cleartax
+Zeta
+M2P Fintech
+Perfios
+Pine Labs
+Razorpay X
+Cashfree
+Paysense
+KreditBee
+MoneyView
+Fibe
+Lendingkart
+OkCredit
+Open Financial
+Niyo
+Fampay
+Simpl
+Uni Cards
+OneCard
+Cred Avenue
+Yubi
+Rupeek
+InsuranceDekho
+PolicyBazaar
+Ditto
+Plum
+Onsurity
+Practo
+Pristyn Care
+HealthifyMe
+Cult.fit
+Curefit
+1mg
+PharmEasy
+Medikabazaar
+Qure.ai
+SigTuple
+Eka Care
+Vedantu
+BYJU'S
+Toppr
+Scaler
+InterviewBit
+Masai School
+Newton School
+Classplus
+Testbook
+Adda247
+Doubtnut
+Eruditus
+Simplilearn
+Great Learning
+Coursera
+Moj
+Pratilipi
+Pocket FM
+Kuku FM
+Dailyhunt
+InShorts
+Josh
+Roposo
+MPL
+Mobile Premier League
+Games24x7
+Nazara
+Winzo
+Zupee
+Rooter
+Loco
+Swiggy Instamart
+BigBasket
+Blinkit
+Zomato
+Country Delight
+FreshToHome
+Milkbasket
+Otipy
+Jumbotail
+ElasticRun
+Moglix
+OfBusiness
+Infra.Market
+Zetwerk
+Bizongo
+Vegrow
+DeHaat
+AgroStar
+Shiprocket
+Ecom Express
+Xpressbees
+BlackBuck
+Rivigo
+LogiNext
+Locus
+Porter
+Shadowfax
+Bounce
+Yulu
+Euler Motors
+Ola Electric
+Ultraviolette
+Log9
+River
+Zoomcar
+Park+
+MakeMyTrip
+Goibibo
+ixigo
+Cleartrip
+OYO
+Treebo
+NoBroker
+Housing.com
+NestAway
+Livspace
+HomeLane
+Square Yards
+Magicbricks
+Purplle
+Mamaearth
+Sugar Cosmetics
+boAt
+Noise
+FirstCry
+Snapdeal
+ShopClues
+DealShare
+CityMall
+Bewakoof
+Souled Store
+Pepperfry
+Urban Ladder
+Wakefit
+Rebel Foods
+Swiggy Genie
+Thrasio
+GlobalBees
+Mensa Brands
+Capillary
+Unbxd
+Netcore
+MoEngage
+CleverTap
+WebEngage
+Gupshup
+Kaleyra
+Route Mobile
+Ozonetel
+Knowlarity
+Freshdesk
+Kissflow
+Zenoti
+Wingify
+VWO
+LambdaTest
+Testsigma
+Hevo Data
+Rocketlane
+Spyne
+Signzy
+IDfy
+HyperVerge
+Gojek
+Uber
+Lyft
+Airbnb
+Booking.com
+Expedia
+Agoda
+Grab
+Rakuten
+Intuit
+Adobe
+Salesforce
+ServiceNow
+VMware
+Oracle
+SAP
+Siemens
+Philips
+Shell
+Target
+Walmart Global Tech
+Lowe's
+Tesco
+Sainsbury's
+McAfee
+Palo Alto Networks
+Zscaler
+CrowdStrike
+Fortinet
+Check Point
+Akamai
+Fastly
+DigitalOcean
+Snowflake
+Datadog
+New Relic
+Dynatrace
+PagerDuty
+Splunk
+Zendesk
+HubSpot
+Intercom
+Notion
+Figma
+Miro
+Dropbox
+Box
+Slack
+Zoom
+Asana
+Airtable
+Appsmith
+ToolJet
+Chatwoot
+Frappe
+ERPNext
+Fyle
+Clootrack
+Mad Street Den
+Vernacular.ai
+Observe.AI
+Sarvam AI
+Krutrim
+Ola Krutrim
+Gnani.ai
+Mihup
+Fractal Analytics
+Tiger Analytics
+Mu Sigma
+LatentView
+Sigmoid
+Tredence
+Quantiphi
+Affine
+Course5 Intelligence
+Thoughtworks
+Publicis Sapient
+Nagarro
+EPAM
+Globant
+Mindtree
+LTIMindtree
+Persistent Systems
+Coforge
+Mphasis
+Hexaware
+Zensar
+Sonata Software
+Happiest Minds
+Tata Elxsi
+KPIT
+L&T Technology Services
+Cyient
+Quest Global
+Sasken
+Mindfire
+Kellton
+Infogain
+Virtusa
+UST
+Ness
+Altimetrik
+Tavant
+Synechron
+Brillio
+Movate
+Startek
+Sutherland
+Hitachi Vantara
+NTT Data
+Fujitsu
+DXC Technology
+Unisys
+Atos
+Wipro
+Infosys
+TCS
+HCLTech
+Tech Mahindra
+Cognizant
+Accenture
+Capgemini
+Deloitte
+EY
+KPMG
+PwC
+IBM

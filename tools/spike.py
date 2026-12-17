@@ -20,9 +20,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-import yaml
-
-from radar.config import AtsCompanies, Config, load_config
+from radar.config import Config, load_config
 from radar.fetch import enrich_smartrecruiters, fetch_all
 from radar.main import _load_dotenv
 from radar.models import Job
@@ -42,18 +40,10 @@ def funnel(jobs: list[Job], cfg: Config, seen: set[str]) -> dict[str, list[Job]]
 
 
 def ensure_boards(cfg: Config, out: Path, companies_file: Path) -> Config:
-    """If config.yaml lists no ATS boards, discover them once and cache in out/discovered.yaml."""
-    if cfg.companies.count():
-        return cfg
-    cache = out / "discovered.yaml"
-    if not cache.exists():
-        from tools.discover_ats import discover, read_names, to_yaml
+    """Kept for the spike script: same as radar.boards.ensure_boards."""
+    from radar.boards import ensure_boards as _ensure
 
-        found = asyncio.run(discover(read_names(companies_file)))
-        cache.write_text(to_yaml(found) + "\n", encoding="utf-8")
-    data = yaml.safe_load(cache.read_text(encoding="utf-8")) or {}
-    boards = AtsCompanies.model_validate(data.get("companies") or {})
-    return cfg.model_copy(update={"companies": boards})
+    return _ensure(cfg, out, companies_file)
 
 
 def main(argv: list[str] | None = None) -> int:

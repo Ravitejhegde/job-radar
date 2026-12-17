@@ -1,0 +1,49 @@
+# Big companies' own career sites that Job Radar reads directly (no login, public data).
+# Workday boards are "host/tenant/site", taken from the address of the career site:
+#   https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite -> nvidia.wd5/nvidia/NVIDIAExternalCareerSite
+# Some site names may have changed: a board that fails shows in the run's health lines.
+# Fix the address here, or delete the line. Only India jobs from the last 7 days are kept.
+companies:
+  amazon:
+    - {slug: india, name: Amazon}
+  workday:
+    - {slug: nvidia.wd5/nvidia/NVIDIAExternalCareerSite, name: NVIDIA}
+    - {slug: salesforce.wd12/salesforce/External_Career_Site, name: Salesforce}
+    - {slug: adobe.wd5/adobe/external_experienced, name: Adobe}
+    - {slug: adobe.wd5/adobe/external_university, name: Adobe}
+    - {slug: walmart.wd5/walmart/WalmartExternal, name: Walmart Global Tech}
+    - {slug: intel.wd1/intel/External, name: Intel}
+    - {slug: paypal.wd1/paypal/jobs, name: PayPal}
+    - {slug: mastercard.wd1/mastercard/CorporateCareers, name: Mastercard}
+    - {slug: target.wd5/target/targetcareers, name: Target}
+    - {slug: dell.wd1/dell/External, name: Dell}
+    - {slug: hp.wd5/hp/ExternalCareerSite, name: HP}
+    - {slug: accenture.wd103/accenture/AccentureCareers, name: Accenture}
+    - {slug: autodesk.wd1/autodesk/Ext, name: Autodesk}
+    - {slug: workday.wd5/workday/Workday, name: Workday}
+    - {slug: broadcom.wd1/broadcom/External_Career, name: Broadcom}
+    - {slug: analogdevices.wd1/analogdevices/External, name: Analog Devices}
+    - {slug: thomsonreuters.wd5/thomsonreuters/External_Career_Site, name: Thomson Reuters}
+    - {slug: micron.wd1/micron/External, name: Micron}
+    - {slug: kla.wd1/kla/Search, name: KLA}
+    - {slug: philips.wd3/philips/jobs-and-careers, name: Philips}
+    - {slug: fmr.wd1/fmr/FidelityCareers, name: Fidelity}
+    - {slug: wf.wd1/wf/WellsFargoJobs, name: Wells Fargo}
+    - {slug: ms.wd5/ms/External, name: Morgan Stanley}
+    - {slug: sprinklr.wd1/sprinklr/careers, name: Sprinklr}
+    - {slug: cisco.wd5/cisco/Cisco_Careers, name: Cisco}
+    - {slug: juniper.wd1/juniper/JuniperCareers, name: Juniper Networks}
+    - {slug: cadence.wd1/cadence/External_Careers, name: Cadence}
+    - {slug: nutanix.wd1/nutanix/Nutanix_Careers, name: Nutanix}
+    - {slug: wdc.wd1/wdc/WD_External, name: Western Digital}
+    - {slug: healthineers.wd3/healthineers/careers, name: Siemens Healthineers}
+    - {slug: capgemini.wd3/capgemini/External, name: Capgemini}
+    - {slug: db.wd3/db/DBWebsite, name: Deutsche Bank}
+    - {slug: comcast.wd5/comcast/Comcast_Careers, name: Comcast}
+    - {slug: kyndryl.wd5/kyndryl/KyndrylProfessionalCareers, name: Kyndryl}
+    - {slug: nxp.wd3/nxp/careers, name: NXP}
+    - {slug: marvell.wd1/marvell/MarvellCareers, name: Marvell}
+    - {slug: amd.wd1/amd/External, name: AMD}
+    - {slug: mercadolibre.wd5/mercadolibre/MercadoLibre, name: Mercado Libre}
+    - {slug: equifax.wd5/equifax/External, name: Equifax}
+    - {slug: blackrock.wd1/blackrock/BlackRock_Professional, name: BlackRock}

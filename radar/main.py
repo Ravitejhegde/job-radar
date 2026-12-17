@@ -97,13 +97,17 @@ def main(argv: list[str] | None = None) -> int:
         cfg = apply_to_config(cfg, me)
         print(f"Using your profile ({args.profile}): {len(me.career.skills.all())} skills, "
               f"roles {', '.join(me.career.target_roles[:4]) or '-'}")
-    if not args.dry_run and not cfg.companies.count():
-        # No boards in config.yaml: discover once and cache next to the database.
-        from tools.spike import ensure_boards
+    if not args.dry_run:
+        # Boards from config.yaml, else found from tools/companies.txt a batch per run (cached
+        # next to the database), plus big companies' own career sites (official_boards.yaml).
+        from radar.boards import ensure_boards, pending
 
         db_dir = Path(args.db).parent
         db_dir.mkdir(parents=True, exist_ok=True)
         cfg = ensure_boards(cfg, db_dir, Path(args.companies))
+        left = pending(Path(args.companies), db_dir)
+        if left:
+            print(f"Still looking up job boards for {left} companies (a batch every run)")
     print(
         f"Config OK: {cfg.companies.count()} ATS boards, "
         f"Adzuna {'on' if cfg.adzuna.enabled else 'off'}, "

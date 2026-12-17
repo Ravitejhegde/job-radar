@@ -89,3 +89,35 @@ def parse_epoch_ms(value: int | float | None) -> datetime | None:
         return datetime.fromtimestamp(float(value) / 1000, tz=UTC)
     except (OverflowError, OSError, ValueError):
         return None
+
+
+async def post_json(
+    client: httpx.AsyncClient,
+    url: str,
+    body: dict[str, Any],
+    *,
+    retries: int = 2,
+    headers: dict[str, str] | None = None,
+) -> Any:
+    """POST JSON and return parsed JSON, with the same retry rules as get_json."""
+    attempt = 0
+    while True:
+        try:
+            resp = await client.post(url, json=body, headers=headers)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if attempt >= retries:
+                raise SourceError(f"network error: {exc.__class__.__name__}") from exc
+        else:
+            if resp.status_code == 404:
+                raise NotFound(f"404 for {resp.request.url.copy_with(query=None)}")
+            if resp.status_code in RETRY_STATUSES and attempt < retries:
+                pass
+            elif resp.status_code >= 400:
+                raise SourceError(f"HTTP {resp.status_code}")
+            else:
+                try:
+                    return resp.json()
+                except ValueError as exc:
+                    raise SourceError("response was not JSON") from exc
+        attempt += 1
+        await asyncio.sleep(min(8.0, 0.5 * 2**attempt) + random.random() / 4)

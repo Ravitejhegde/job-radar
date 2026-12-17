@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 
-from radar.sources import ATS_ADAPTERS
+from radar.sources import ATS_ADAPTERS, DISCOVERABLE
 from radar.sources.base import NotFound, SourceError
 
 
@@ -65,7 +65,7 @@ async def discover(names: list[str], concurrency: int = 8) -> dict[str, list[tup
     ) as client:
 
         async def company(name: str) -> None:
-            for ats in ATS_ADAPTERS:
+            for ats in DISCOVERABLE:
                 for slug in slug_candidates(name):
                     hit = await probe(client, sem, ats, slug)
                     if hit:
@@ -77,7 +77,7 @@ async def discover(names: list[str], concurrency: int = 8) -> dict[str, list[tup
 
 
 def to_yaml(found: dict[str, list[tuple[str, str, int]]]) -> str:
-    per_ats: dict[str, list[str]] = {a: [] for a in ATS_ADAPTERS}
+    per_ats: dict[str, list[str]] = {a: [] for a in DISCOVERABLE}
     for name, hits in found.items():
         for ats, slug, n in hits:
             safe = name.replace('"', "'")
