@@ -274,7 +274,8 @@ _STRONG_FRESHER = re.compile(
     r"beginner|graduate)|"
     r"(?:experience|\bexp)\s*(?:required)?\s*[:\-]\s*(?:not required|nil|none|na\b|n/a|no\b|"
     r"not mandatory|not needed)|"
-    r"first job|graduate engineer trainee|as an? (?:trainee|apprentice)|apprenticeship|"
+    r"first job|graduate engineer trainee|as an? (?:trainee|apprentice)|"
+    r"apprenticeship (?:program\w*|scheme|role|position|opportunit\w*|for)|"
     r"(?:trainee|apprentice) (?:program\w*|position|role|engineer|developer|analyst|"
     r"consultant|software|programmer|associate))\b")
 _MEDIUM_FRESHER = re.compile(
@@ -308,6 +309,15 @@ _T_SENIOR = re.compile(
     r"vice president|chief|cto|expert|distinguished|fellow|"
     r"(?:engineer|developer|analyst|sde|swe|consultant|programmer)[- ]?(?:ii|iii|iv|v|2|3|4|5)\b|"
     r"sde[- ]?(?:ii|iii|2|3)\b|l[3-9]\b|level[- ]?[3-9]\b)")
+# "Associate" as a rank (banks, finance, consulting: Analyst < Associate < VP), not
+# "Associate Software Engineer". Usually 2+ years.
+_T_RANK_ASSOC = re.compile(r"(^associate\s*(?:[,|/–-]|$)|[,|/–-]\s*associate\s*(?:[,|/–-]|$)|"
+                           r"\bassociate\s*$|\bassociate,)")
+# Company culture text that is not about the candidate ("a culture of collaboration and
+# apprenticeship", "hybrid work model", "equal opportunity employer" ...).
+_BOILER = re.compile(r"[^.\n]*(?:culture of|hybrid work|work model|equal opportunity|"
+                     r"(?:is|are) an? [\w ]{0,30}employer|benefits? (?:include|package)|"
+                     r"diversity|inclusion|about (?:us|the company)|our (?:values|mission))[^.\n]*")
 _T_NOT_SENIOR = re.compile(r"member of technical staff|technical staff|staffing|trainee manager|"
                            r"lead generation|team lead trainee")
 
@@ -325,7 +335,7 @@ def _fmt(lo: float, hi: float | None) -> str:
 def classify(title: str, text: str = "") -> LevelResult:
     """Experience level from the title and the job text (rules only, no AI)."""
     tt = normalise(title or "")
-    body = normalise((text or "")[:20000])
+    body = _BOILER.sub(" ", normalise((text or "")[:20000]))
     full = f"{tt}\n{body}"
     r = LevelResult()
 
@@ -335,7 +345,8 @@ def classify(title: str, text: str = "") -> LevelResult:
         r.evidence = title
         return r
 
-    t_senior = _T_SENIOR.search(tt) if not _T_NOT_SENIOR.search(tt) else None
+    # "Senior Member of Technical Staff" is senior; "Member of Technical Staff" alone is not.
+    t_senior = _T_SENIOR.search(_T_NOT_SENIOR.sub(" ", tt))
     t_fresher = _T_FRESHER.search(tt)
     t_entry = _T_ENTRY.search(tt)
 
@@ -413,6 +424,13 @@ def classify(title: str, text: str = "") -> LevelResult:
         r.reason = f"asks {_fmt(q.lo, q.hi)}"
         r.level = "entry" if q.lo <= 2 else "senior"
         r.confidence = "high"
+        return r
+
+    # 5b. "Associate" as a rank (Data Engineer, Associate): usually 2+ years.
+    if _T_RANK_ASSOC.search(tt) and not t_entry:
+        r.level, r.confidence, r.min_years = "entry", "medium", 2.0
+        r.reason = "title rank Associate (usually 2+ years)"
+        r.evidence = title
         return r
 
     # 6. Weaker signs.

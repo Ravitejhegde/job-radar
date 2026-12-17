@@ -120,3 +120,16 @@ def test_daily_budget(tmp_path, monkeypatch):
     assert quota.remaining("jsearch", 6) == 2
     quota.spend("jsearch", 5)
     assert quota.remaining("jsearch", 6) == 0
+
+
+def test_screenshot_mistakes_dec17():
+    from radar.experience import classify
+
+    boiler = ("Our hybrid work model is designed to enable a culture of collaboration and "
+              "apprenticeship that enriches the experience of our employees.")
+    assert classify("Senior/Distinguished Member of Technical Staff, AI/ML Semiconductor").level == "senior"
+    r = classify("Data Engineer, Aladdin Data, Associate", boiler)
+    assert r.level == "entry" and r.min_years == 2
+    assert classify("Associate, Front-end Developer", boiler).level == "entry"
+    assert today.fresher_tier(classify("Associate, Front-end Developer", boiler)) is None
+    assert classify("Apprentice - Technology", "Apprenticeship program for 2025 batch").level == "fresher"
