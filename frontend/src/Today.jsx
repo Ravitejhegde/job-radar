@@ -56,12 +56,17 @@ function Row({ h, n, onOpen, onMark, asking, setAsking }) {
 function SourcesCheck({ open }) {
   const [d, setD] = useState(null)
   const [show, setShow] = useState(open)
-  useEffect(() => { get('/api/sources/check').then(setD).catch(() => setD({ rows: [] })) }, [])
+  useEffect(() => {
+    const f = () => get('/api/sources/check').then(setD).catch(() => setD({ rows: [] }))
+    f(); const t = setInterval(f, 15000); return () => clearInterval(t)
+  }, [])
   useOnEvent((ev) => { if (ev.type === 'task_done') get('/api/sources/check').then(setD).catch(() => {}) }, [])
   if (!d) return null
   return (
     <div className="card">
       <button className="ghost" onClick={() => setShow((x) => !x)}>{show ? 'Hide' : 'Show'} where jobs came from (last search{d.run ? ' ' + timeAgo(d.run) : ''})</button>
+      {d.running && <p className="note"><span className="live" /> A search is running now (started {timeAgo(d.running_since)}). The table updates when it finishes; the first search after an update can take 5 to 10 minutes.</p>}
+      {!d.running && d.last_code ? <><p className="error">The last search stopped with an error. Please send a photo of this:</p><pre className="jd">{d.last_output}</pre></> : null}
       {show && (d.rows.length === 0 ? <p className="muted">No search has run yet. Press "Find new jobs now".</p> : (
         <table className="table small">
           <thead><tr><th>Source</th><th>Places read</th><th>Jobs fetched</th><th>New</th><th>Failed</th><th>First error</th></tr></thead>

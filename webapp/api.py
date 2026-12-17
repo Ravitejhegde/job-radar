@@ -603,11 +603,11 @@ def sources_check() -> dict[str, Any]:
     from contextlib import closing
 
     if not Paths.jobs_db.exists():
-        return {"run": None, "rows": []}
+        return {"run": None, "rows": [], "running": False}
     with closing(sqlite3.connect(Paths.jobs_db, timeout=60)) as db:
         last = db.execute("SELECT run_id, MAX(started_at) FROM runs").fetchone()
         if not last or not last[0]:
-            return {"run": None, "rows": []}
+            return {"run": None, "rows": [], "running": False}
         rows = db.execute(
             """SELECT source, COUNT(*), SUM(fetched), SUM(new), SUM(error IS NOT NULL),
                       MIN(error) FROM runs WHERE run_id = (SELECT run_id FROM runs
@@ -625,7 +625,10 @@ def sources_check() -> dict[str, Any]:
         out.append({"source": r[0], "name": names.get(r[0], r[0]), "places": r[1],
                     "fetched": r[2] or 0, "new": r[3] or 0, "failed": 0 if off else (r[4] or 0),
                     "error": "off (needs a sign-up, not used)" if off else (r[5] or "")[:160]})
-    return {"run": started, "rows": out}
+    t = TASKS.get("private_fetch")
+    return {"run": started, "rows": out, "running": bool(t and t.running),
+            "running_since": t.started if t and t.running else None,
+            "last_code": t.code if t else None, "last_output": (t.output[-1500:] if t and t.code else "")}
 
 
 # ---------------------------------------------------------------- all IT jobs

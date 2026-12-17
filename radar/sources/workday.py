@@ -22,7 +22,7 @@ from radar.text import clean_ws, html_to_text
 NAME = "workday"
 PAGE = 20  # Workday's maximum
 MAX_PAGES = 6
-MAX_DETAILS = 80  # full JD for every recent India job: the experience check needs it
+MAX_DETAILS = 40  # full JD for every recent India job: the experience check needs it
 MAX_DAYS = 7
 
 _POSTED = re.compile(r"posted\s+(today|yesterday|(\d+)\+?\s+days?\s+ago)", re.I)
@@ -48,9 +48,8 @@ def posted_days(text: str | None) -> int | None:
 
 
 # Common Workday career-site names, tried when the configured one is refused (HTTP 422/404).
-SITE_GUESSES = ("External", "Careers", "External_Careers", "ExternalCareers", "Ext",
-                "{T}Careers", "{T}_Careers", "{T}External", "{T}_External_Careers", "jobs",
-                "careers", "External_Career_Site", "ExternalCareerSite", "Search")
+SITE_GUESSES = ("External", "Careers", "External_Careers", "{T}Careers", "{T}_Careers",
+                "ExternalCareerSite")
 
 
 def _sites_file():  # noqa: ANN202
@@ -167,6 +166,9 @@ async def fetch(
             break
     keep = [p for p in posts if mentions_india(p.get("locationsText") or "")
             and (posted_days(p.get("postedOn")) or 0) <= MAX_DAYS]
+    # Full JD for the last 2 days only (the Today list); older ones were read on earlier runs.
+    fresh = [p for p in keep if (posted_days(p.get("postedOn")) or 0) <= 2]
+    keep = fresh + [p for p in keep if p not in fresh]
     # Newest first, so today's jobs always get their full description.
     keep.sort(key=lambda p: posted_days(p.get("postedOn")) or 0)
     sem = asyncio.Semaphore(4)
