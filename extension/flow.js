@@ -1,5 +1,5 @@
 // Shared steps used by the popup and the keyboard shortcut.
-import { pageInfo, fillPage, fillDrafts, clickApply } from './inject.js'
+import { pageInfo, fillPage, fillDrafts, clickApply, pressNext, guardPage } from './inject.js'
 
 export const API = 'http://127.0.0.1:8000'
 
@@ -23,20 +23,30 @@ export async function readPage(tabId) {
   return res?.result || { company: '', title: '', url: '', text: '' }
 }
 
+function toB64(buf) {
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
 async function resumePayload(id) {
   if (!id) return null
+  if (String(id).startsWith('tailored:')) { // a resume PDF made for this job from your profile
+    const resp = await fetch(`${API}/api/apply/resume.pdf?job_id=${encodeURIComponent(String(id).slice(9))}`)
+    if (!resp.ok) return null
+    const name = (resp.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'Resume.pdf'
+    return { data: toB64(new Uint8Array(await resp.arrayBuffer())), filename: name, mime: 'application/pdf' }
+  }
   const meta = await api('/api/resumes')
   const r = meta.resumes.find((x) => x.id === id)
   if (!r) return null
   const resp = await fetch(`${API}/api/resumes/${id}/file`)
   if (!resp.ok) return null
   const buf = new Uint8Array(await resp.arrayBuffer())
-  let bin = ''
-  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
   const ext = r.filename.split('.').pop().toLowerCase()
   const mime = ext === 'pdf' ? 'application/pdf' : ext === 'docx'
     ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/msword'
-  return { data: btoa(bin), filename: r.filename, mime }
+  return { data: toB64(buf), filename: r.filename, mime }
 }
 
 // Fill every frame of the tab. Returns the merged result.
@@ -76,4 +86,18 @@ export async function draftLong(tabId, questions, info) {
 export async function pressApply(tabId) {
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: clickApply })
   return res?.result || ''
+}
+
+// Press Next / Continue in whichever frame has it. Returns the button text or ''.
+export async function pressNextStep(tabId) {
+  const runs = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: pressNext })
+  return runs.map((r) => r.result).find(Boolean) || ''
+}
+
+// Turn on the Submit check, answer copy and thank-you detection on this tab.
+export async function guard(tabId, afterSubmit) {
+  const data = await api('/api/apply/fill')
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true }, func: guardPage, args: [data.values || {}, { afterSubmit: !!afterSubmit }],
+  })
 }

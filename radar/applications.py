@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL, status TEXT NOT NULL, note TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS events_app ON events(app_id);
+CREATE TABLE IF NOT EXISTS answers (
+  id INTEGER PRIMARY KEY,
+  app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, page TEXT DEFAULT '', question TEXT NOT NULL, answer TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS answers_app ON answers(app_id);
 """
 
 _SALARY = re.compile(r"(?:₹|rs\.?|inr)\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?"
@@ -306,3 +312,31 @@ def export_xlsx(rows: list[dict[str, Any]], path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path
+
+
+_NEVER_KEEP = re.compile(r"password|aadhaa?r|\bpan\b|otp|captcha|bank|ifsc|account number|ssn",
+                         re.I)
+
+
+def save_answers(con: sqlite3.Connection, app_id: int, items: list[dict[str, str]],
+                 page: str = "") -> int:
+    """What you answered on the form, kept with the application (never passwords or IDs).
+    A question answered again (next page, second Submit) replaces the old answer."""
+    n = 0
+    now = _now()
+    for it in items[:300]:
+        q = str(it.get("q") or "").strip()[:500]
+        a = str(it.get("a") or "").strip()[:4000]
+        if not q or not a or _NEVER_KEEP.search(q):
+            continue
+        con.execute("DELETE FROM answers WHERE app_id = ? AND question = ?", (app_id, q))
+        con.execute("INSERT INTO answers (app_id, at, page, question, answer) VALUES (?,?,?,?,?)",
+                    (app_id, now, page[:500], q, a))
+        n += 1
+    con.commit()
+    return n
+
+
+def answers_for(con: sqlite3.Connection, app_id: int) -> list[dict[str, Any]]:
+    return [dict(r) for r in con.execute(
+        "SELECT at, page, question, answer FROM answers WHERE app_id = ? ORDER BY id", (app_id,))]

@@ -347,3 +347,10 @@ tr.clickable:hover td { background: var(--sunken); }
 .today-row.done .pick-rank { background: var(--good-soft); color: var(--good); }
 .notice { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: 13px; }
 @media (max-width: 900px) { .today-row { grid-template-columns: 34px 1fr; } .today-row .pick-side { grid-column: 1 / -1; justify-items: start; } }
+
+/* v6.20: letter dialog */
+.modal-back { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px; overflow: auto; }
+.modal { max-width: 720px; width: 100%; }
+.modal textarea { width: 100%; font: inherit; margin: 4px 0 10px; }
+.letter .row { justify-content: space-between; }
+.email-box textarea { width: 100%; font: inherit; }

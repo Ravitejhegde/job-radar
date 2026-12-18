@@ -579,9 +579,20 @@ def today_list(body: TodayIn) -> dict[str, Any]:
     applied_today = sum(1 for e in entries.values()
                         if e.status == "applied" and (e.date or "")[:10] == today_s)
 
+    from radar.normalize import norm_company
+
+    applied_cos: dict[str, list[str]] = {}
+    with contextlib.suppress(Exception), _apps() as con:  # "you applied here before" chips
+        for r in con.execute("SELECT company, title, applied_on FROM apps WHERE status NOT IN "
+                             "('saved', 'not_interested') AND applied_on >= ?",
+                             ((date.today() - timedelta(days=180)).isoformat(),)):
+            applied_cos.setdefault(norm_company(r["company"] or ""), []).append(
+                f"{r['title']} ({r['applied_on']})")
+
     def row(h: Any) -> dict[str, Any]:
         link = h.job.link
-        return {**_job_row(h.job), "tier": h.tier, "tier_label": today_mod.TIER_LABEL[h.tier],
+        before = [] if h.applied else applied_cos.get(norm_company(h.job.company), [])
+        return {**_job_row(h.job), "applied_before": before[:3], "tier": h.tier, "tier_label": today_mod.TIER_LABEL[h.tier],
                 "near": h.near, "applied": h.applied, "level": h.level.level,
                 "level_why": h.level.reason, "level_quote": h.level.evidence,
                 "apply_kind": apply_kind(link), "direct": not is_generic(link),
@@ -1006,6 +1017,8 @@ class IntentIn(BaseModel):
     app_id: int | None = None
     company: str = ""
     title: str = ""
+    tailored: bool = False  # attach a resume PDF made for this job
+    queue: bool = False  # after the thank-you page, open the next job from Today
 
 
 @app.post("/api/apply/intent")
@@ -1018,12 +1031,26 @@ def apply_intent(body: IntentIn) -> dict[str, Any]:
         details = _job_details(body.job_id, body.company)
         sug = kit_mod.suggest_resume(body.company, details.get("jd", ""), Paths.data)
         resume = (sug.get("resume") or {}).get("id")
+    if body.tailored and body.job_id:
+        resume = f"tailored:{body.job_id}"
     INTENTS.append({"url": body.url, "hosts": {_host(body.url)}, "created": now,
                     "claimed": False, "job_id": body.job_id, "app_id": body.app_id,
-                    "company": body.company, "title": body.title, "resume_id": resume})
+                    "company": body.company, "title": body.title, "resume_id": resume,
+                    "queue": body.queue})
     seen = EXTENSION["last_seen"]
     ok = bool(seen and (now - seen).total_seconds() < 7 * 86400)
-    return {"ok": True, "extension": ok}
+    return {"ok": True, "extension": ok, "prior": _prior(body.company, body.title, body.url)}
+
+
+def _prior(company: str, title: str, url: str = "") -> list[dict[str, Any]]:
+    from radar.applyplus import prior_applications
+    from radar.tracking import canonical_url
+
+    if not company:
+        return []
+    with contextlib.suppress(Exception), _apps() as con:
+        return prior_applications(con, company, title, exclude_url_key=canonical_url(url))
+    return []
 
 
 @app.get("/api/apply/intent")
@@ -1033,7 +1060,10 @@ def find_intent(url: str, version: str = "") -> dict[str, Any]:
     EXTENSION.update(last_seen=now, version=version or EXTENSION["version"])
     h = _host(url)
     live = [i for i in INTENTS if (now - i["created"]).total_seconds() < INTENT_MINUTES * 60]
-    hit = next((i for i in reversed(live) if h in i["hosts"]), None)
+    # the exact page first: in a bulk queue several tabs can be on the same ATS host
+    hit = next((i for i in reversed(live) if i["url"].split("#")[0] == url.split("#")[0]), None)
+    hit = hit or next((i for i in reversed(live) if not i["claimed"] and h in i["hosts"]), None)
+    hit = hit or next((i for i in reversed(live) if h in i["hosts"]), None)
     if hit is None:  # first page after a redirect (job board -> company careers site)
         hit = next((i for i in reversed(live) if not i["claimed"]
                     and (now - i["created"]).total_seconds() < 180), None)
@@ -1042,8 +1072,8 @@ def find_intent(url: str, version: str = "") -> dict[str, Any]:
     if hit is None:
         return {"intent": None}
     hit["claimed"] = True
-    return {"intent": {k: hit[k] for k in ("url", "job_id", "app_id", "company", "title",
-                                           "resume_id")}}
+    return {"intent": {k: hit.get(k) for k in ("url", "job_id", "app_id", "company", "title",
+                                               "resume_id", "queue")}}
 
 
 @app.get("/api/apply/extension")
@@ -1196,6 +1226,175 @@ def draft(body: DraftIn) -> dict[str, Any]:
     except ai.AIUnavailable as exc:
         raise HTTPException(503, f"AI not available: {str(exc)[:200]}") from exc
     return d.model_dump()
+
+
+# ---------------------------------------------------------------- apply helpers (v6.20)
+
+
+class SubmittedIn(BaseModel):
+    url: str  # the job link Apply opened (the intent's url)
+    page_url: str = ""
+    job_id: int | None = None
+    company: str = ""
+    title: str = ""
+    answers: list[dict[str, str]] = []
+    confirmed: bool = False  # True: the thank-you page was seen; False: Submit was only pressed
+
+
+@app.post("/api/apply/submitted")
+def apply_submitted(body: SubmittedIn) -> dict[str, Any]:
+    """The extension saw you press Submit (answers are kept) or the thank-you page (marked
+    applied). Only for pages you opened with Apply in Job Radar."""
+    if body.confirmed:
+        row = set_status(StatusIn(url=body.url, company=body.company, title=body.title,
+                                  status="applied", job_id=body.job_id,
+                                  note="Thank-you page seen by the extension"))
+    else:
+        details = _job_details(body.job_id, body.company)
+        details.setdefault("company", body.company)
+        details.setdefault("title", body.title)
+        with _apps() as con:
+            row = apps_mod.record(con, body.url, "saved", **details)
+    n = 0
+    if body.answers:
+        with _apps() as con:
+            n = apps_mod.save_answers(con, row["id"], body.answers, body.page_url)
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True, "app_id": row["id"], "status": row["status"], "answers_saved": n}
+
+
+class NextIn(BaseModel):
+    hours: int = 24
+    include_interns: bool = False
+    near_only: bool = False
+    skip_ids: list[int] = []
+    count: int = 1
+
+
+@app.post("/api/apply/next")
+def apply_next(body: NextIn) -> dict[str, Any]:
+    """The next jobs from Today that you have not applied to (for the queue and bulk tabs)."""
+    t = today_list(TodayIn(hours=body.hours, include_interns=body.include_interns,
+                           near_only=body.near_only))
+    skip = set(body.skip_ids)
+    out = [h for h in t["hits"] if not h["applied"] and h["id"] not in skip
+           and h["apply_kind"] != "manual"]
+    return {"jobs": out[:max(1, min(body.count, 10))], "left": len(out)}
+
+
+@app.get("/api/apply/prior")
+def apply_prior(company: str, title: str = "", url: str = "") -> dict[str, Any]:
+    return {"prior": _prior(company, title, url)}
+
+
+def _job_text(job_id: int | None, company: str = "", title: str = "") -> tuple[str, str, str]:
+    if job_id and Paths.jobs_db.exists():
+        with Store(Paths.jobs_db) as store:
+            j = store.get(job_id)
+        if j:
+            return j.company, j.title, j.description or ""
+    return company, title, ""
+
+
+class LetterIn(BaseModel):
+    job_id: int | None = None
+    company: str = ""
+    title: str = ""
+    jd: str = ""
+
+
+@app.post("/api/apply/letter")
+def apply_letter(body: LetterIn) -> dict[str, Any]:
+    """A cover letter, a 'why this company' and an 'about your project' answer for one job."""
+    from radar.applyplus import letter
+
+    _env()
+    p = _need_profile()
+    company, title, jd = _job_text(body.job_id, body.company, body.title)
+    return letter(p, company or body.company, title or body.title, body.jd or jd)
+
+
+@app.get("/api/apply/resume")
+def tailored_resume_info(job_id: int) -> dict[str, Any]:
+    from radar.applyplus import tailored_content
+
+    p = _need_profile()
+    company, title, jd = _job_text(job_id)
+    return {"company": company, "title": title, **tailored_content(p, jd, title)}
+
+
+@app.get("/api/apply/resume.pdf")
+def tailored_resume_pdf(job_id: int) -> Any:
+    from fastapi.responses import Response
+
+    from radar.applyplus import resume_pdf, tailored_content
+
+    p = _need_profile()
+    company, title, jd = _job_text(job_id)
+    pdf = resume_pdf(tailored_content(p, jd, title))
+    safe = re.sub(r"[^A-Za-z0-9]+", "_", f"{p.contact.full_name or 'Resume'}_{company}")[:60]
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{safe}.pdf"'})
+
+
+class EmailIn(BaseModel):
+    text: str
+    sender: str = ""
+    app_id: int | None = None  # you picked the application yourself
+    save: bool = False
+
+
+@app.post("/api/applications/email")
+def application_email(body: EmailIn) -> dict[str, Any]:
+    """Paste an email you got from a company: Job Radar says what it means and, if you say
+    so, moves that application to the new status. Nothing is sent anywhere."""
+    from radar.applyplus import email_status, match_application
+
+    status = email_status(body.text)
+    with _apps() as con:
+        rows = apps_mod.listing(con, "", "", "updated")
+        match = (next((r for r in rows if r["id"] == body.app_id), None) if body.app_id
+                 else match_application(rows, body.text, body.sender))
+        saved = None
+        if body.save and status and match:
+            note = "From an email: " + re.sub(r"\s+", " ", body.text)[:200]
+            saved = apps_mod.record(con, match["url"], status, note)
+    if saved:
+        BUS.publish({"type": "applications_changed"})
+    return {"status": status, "label": apps_mod.LABELS.get(status or "", ""),
+            "match": {k: match[k] for k in ("id", "company", "title", "status")} if match else None,
+            "saved": bool(saved)}
+
+
+@app.get("/api/applications/email/scan")
+def application_email_scan(days: int = 14) -> dict[str, Any]:
+    """Optional: replies found in your Gmail (only if you ever add a Gmail app password)."""
+    from radar.applyplus import gmail_replies
+
+    _env()
+    with _apps() as con:
+        rows = apps_mod.listing(con, "", "open", "updated")
+    return gmail_replies(rows, max(1, min(days, 60)))
+
+
+@app.get("/api/applications/{app_id}/followup")
+def application_followup(app_id: int, kind: str = "followup") -> dict[str, Any]:
+    """A follow-up or referral message for you to copy and send yourself."""
+    from radar.applyplus import followup_text
+
+    with _apps() as con:
+        try:
+            row = apps_mod.get(con, app_id)
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+    return {"text": followup_text(row, load_profile(Paths.profile),
+                                  "referral" if kind == "referral" else "followup")}
+
+
+@app.get("/api/applications/{app_id}/answers")
+def application_answers(app_id: int) -> dict[str, Any]:
+    with _apps() as con:
+        return {"answers": apps_mod.answers_for(con, app_id)}
 
 
 @app.get("/api/resumes")

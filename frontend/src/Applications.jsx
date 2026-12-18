@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { CalendarCheck, Clock, Download, KanbanSquare, MessageSquareReply, Plus, Send, Table2, Trash2 } from 'lucide-react'
+import { CalendarCheck, Clock, Copy, Download, KanbanSquare, Mail, MessageSquareReply, Plus, Send, Table2, Trash2 } from 'lucide-react'
 import { del, get, patch, post } from './api.js'
 import { ApplyLink, Field, Kpi, useOnEvent, usePersist } from './ui.jsx'
 
@@ -120,6 +120,7 @@ function Detail({ id, statuses, onClose, onChanged }) {
         ))}
       </ol>
 
+      <Extras id={id} />
       {a.jd && (
         <>
           <button className="ghost" onClick={() => setShowJd(!showJd)}>{showJd ? 'Hide' : 'Show'} the job description as it was when you applied</button>
@@ -128,6 +129,82 @@ function Detail({ id, statuses, onClose, onChanged }) {
       )}
       <hr />
       <button className="danger ghost" onClick={remove}><Trash2 size={14} /> Delete from history</button>
+    </div>
+  )
+}
+
+// Your answers on the form, and follow-up / referral messages to copy (never sent by the app).
+function Extras({ id }) {
+  const [ans, setAns] = useState(null)
+  const [show, setShow] = useState(false)
+  const [msg, setMsg] = useState(null)
+  useEffect(() => { get(`/api/applications/${id}/answers`).then((d) => setAns(d.answers)).catch(() => setAns([])) }, [id])
+  const draft = (kind) => get(`/api/applications/${id}/followup?kind=${kind}`).then((d) => setMsg({ kind, text: d.text }))
+  return (
+    <div className="extras">
+      <div className="row">
+        <button onClick={() => draft('followup')}><MessageSquareReply size={14} /> Follow-up message</button>
+        <button onClick={() => draft('referral')}>Referral request</button>
+        {ans?.length > 0 && <button className="ghost" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'} your {ans.length} answers on the form</button>}
+      </div>
+      {msg && (
+        <div className="letter">
+          <div className="row"><b>{msg.kind === 'referral' ? 'Referral request (send on LinkedIn to someone at the company)' : 'Follow-up email to HR'}</b>
+            <button className="ghost" onClick={() => navigator.clipboard?.writeText(msg.text)}><Copy size={14} /> Copy</button></div>
+          <textarea rows={7} style={{ width: '100%' }} defaultValue={msg.text} key={msg.kind} />
+          <p className="muted small">Job Radar never sends this. Copy it and send it yourself.</p>
+        </div>
+      )}
+      {show && ans && (
+        <table className="table small"><tbody>
+          {ans.map((x, i) => <tr key={i}><td className="muted">{x.question}</td><td>{x.answer}</td></tr>)}
+        </tbody></table>
+      )}
+    </div>
+  )
+}
+
+// Paste an email you got from a company: Job Radar reads it and moves the application.
+function EmailBox({ onDone }) {
+  const [text, setText] = useState('')
+  const [r, setR] = useState(null)
+  const [err, setErr] = useState('')
+  const [scan, setScan] = useState(null)
+  const scanGmail = () => { setScan({ busy: true }); get('/api/applications/email/scan').then(setScan).catch((e) => setScan({ error: e.message })) }
+  const moveFound = async (f) => {
+    await post('/api/applications/email', { text: f.text, app_id: f.app_id, save: true })
+    setScan({ ...scan, found: scan.found.filter((x) => x !== f) }); onDone()
+  }
+  const check = async (save) => {
+    setErr('')
+    try { const x = await post('/api/applications/email', { text, save }); setR(x); if (save && x.saved) { onDone(); setText('') } } catch (e) { setErr(e.message) }
+  }
+  return (
+    <div className="card email-box">
+      <b><Mail size={15} /> Got an email from a company?</b> <span className="muted small">Paste it here. Job Radar says what it means and moves that application. Nothing leaves your PC.</span>
+      <textarea rows={4} value={text} onChange={(e) => { setText(e.target.value); setR(null) }} placeholder="Paste the email (subject and text)" />
+      <div className="row">
+        <button disabled={!text.trim()} onClick={() => check(false)}>Read it</button>
+        {r && <span className="small">
+          {r.status ? <>Looks like: <b>{r.label}</b></> : 'Could not tell what this email means.'}
+          {r.match ? <> · for <b>{r.match.title}</b> at {r.match.company}</> : r.status ? ' · no matching application found (company name not in the email)' : ''}
+          {r.saved && ' · saved'}
+        </span>}
+        {r && r.status && r.match && !r.saved && <button className="primary" onClick={() => check(true)}>Move it to {r.label}</button>}
+        <span className="spacer" />
+        <button className="ghost small" onClick={scanGmail} title="Only works if you ever add a Gmail app password in Settings. Not needed.">Check my Gmail</button>
+      </div>
+      {scan?.busy && <div className="spinner" />}
+      {scan && !scan.busy && scan.enabled === false && <p className="muted small">Gmail is not connected (optional, it needs an app password). Pasting an email here works without it.</p>}
+      {scan?.error && <p className="error">{scan.error}</p>}
+      {scan?.found?.length === 0 && <p className="muted small">No new replies found in the last 14 days.</p>}
+      {scan?.found?.map((f, i) => (
+        <div key={i} className="row small">
+          <span><b>{f.company}</b> {f.title}: “{f.subject}” looks like <b>{f.status}</b></span>
+          <button className="primary" onClick={() => moveFound(f)}>Move it</button>
+        </div>
+      ))}
+      {err && <p className="error">{err}</p>}
     </div>
   )
 }
@@ -209,6 +286,7 @@ export default function Applications() {
         <button className="primary" onClick={() => setAdding(true)}><Plus size={15} /> Add</button>
       </div>
 
+      <EmailBox onDone={load} />
       {adding && <AddForm statuses={data.statuses} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); load() }} />}
 
       {data.rows.length === 0 && !adding ? (

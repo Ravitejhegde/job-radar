@@ -17,3 +17,24 @@ Use:
 Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page finishes loading it
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
+
+## New in 1.6.0 (Job Radar v6.20)
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+- **Next / Continue for you.** When every required field on a page is filled, the extension
+  presses Next, Continue or Save and Continue and fills the next page. It never presses
+  Submit, Apply, Send or Finish. You can turn this off in the extension popup.
+- **Check before Submit.** When you press Submit, the extension checks the form first: required
+  fields that are still empty, no resume attached, or an email, phone or first name that is not
+  yours. If it finds something, you see a list with "Go back and fix" and "Submit anyway".
+- **Your answers are kept** with the application in Job Radar (Applications, open one,
+  "Show your answers"). Passwords, OTPs, Aadhaar, PAN and bank details are never kept.
+- **The thank-you page marks it applied.** After you submit, the company's "thank you for
+  applying" page marks the job applied in Job Radar. With "Keep going" on the Today page,
+  the same tab then opens your next job.
+- **Open next 5 in tabs** on the Today page opens five jobs at once. Each fills by itself, and
+  you check and submit tab by tab.
+- **Better field matching**: Workday, SuccessFactors, iCIMS and Taleo field names, the browser's
+  autocomplete hints, and different words for the same question ("CTC", "compensation" and
+  "salary"; "mobile" and "phone"; "CGPA" and "percentage").

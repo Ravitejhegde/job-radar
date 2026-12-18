@@ -75,3 +75,8 @@ $('applied').onclick = async () => {
 }
 
 init()
+
+// "Press Next for me" (on by default); Submit is always yours.
+const autoNextBox = document.getElementById('autonext')
+chrome.storage.local.get('autoNext').then((o) => { autoNextBox.checked = o.autoNext !== false })
+autoNextBox.addEventListener('change', () => chrome.storage.local.set({ autoNext: autoNextBox.checked }))

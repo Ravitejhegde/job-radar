@@ -80,11 +80,24 @@ export async function fillPage(data, opts) {
     }
     return ''
   }
+  const AC = {
+    'given-name': 'first name', 'additional-name': 'middle name', 'family-name': 'last name',
+    name: 'full name', email: 'email', tel: 'phone number', 'tel-national': 'phone number',
+    'tel-country-code': 'phone country code', 'postal-code': 'pincode', 'address-level2': 'city',
+    'address-level1': 'state', 'country-name': 'country', country: 'country', 'street-address': 'address',
+    'address-line1': 'address', bday: 'date of birth', sex: 'gender', 'organization-title': 'current title',
+    organization: 'current company', url: 'portfolio',
+  }
   function describe(el) {
     let q = el.type === 'radio' || el.type === 'checkbox' ? question(el) : ownLabel(el)
     if (!q) q = ownLabel(el) || question(el)
     if (!q) q = norm(el.getAttribute('placeholder') || '')
-    const attrs = norm(`${el.name || ''} ${el.id || ''}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-[\]]+/g, ' '))
+    // Workday (data-automation-id), Angular forms (formcontrolname), test ids and the
+    // browser's own autocomplete hints often name the field better than its label does.
+    const extra = ['data-automation-id', 'formcontrolname', 'data-qa', 'data-testid', 'data-field', 'data-name']
+      .map((a) => el.getAttribute?.(a) || '').join(' ')
+    const ac = AC[(el.getAttribute?.('autocomplete') || '').toLowerCase().split(/\s+/).pop()] || ''
+    const attrs = norm(`${el.name || ''} ${el.id || ''} ${extra} ${ac}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-[\]]+/g, ' '))
     return { q, attrs }
   }
   function keyFor(q, attrs) {
@@ -107,7 +120,25 @@ export async function fillPage(data, opts) {
   // Words that carry meaning, for matching questions worded differently.
   const STOP = new Set('a an the of to in on for and or your you are is do does did have has what which how when where who please enter select provide our we us with as at by be if any this that will would can from yes no currently kindly mention'.split(' '))
   const stem = (w) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1')
-  const toks = (t) => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map(stem))
+  // Different words for the same thing, so "CTC" matches "salary" and "mobile" matches "phone".
+  const SYN = {
+    ctc: 'salary', compensation: 'salary', package: 'salary', pay: 'salary', remuneration: 'salary', lpa: 'salary', stipend: 'salary',
+    mobile: 'phone', cell: 'phone', contact: 'phone', telephone: 'phone', whatsapp: 'phone',
+    cgpa: 'score', gpa: 'score', percentage: 'score', marks: 'score', grade: 'score', aggregate: 'score',
+    joining: 'notice', join: 'notice', available: 'notice', availability: 'notice', earliest: 'notice',
+    relocate: 'relocation', relocating: 'relocation', move: 'relocation', shift: 'relocation',
+    graduation: 'passout', graduated: 'passout', passing: 'passout', batch: 'passout', completion: 'passout',
+    college: 'university', institute: 'university', institution: 'university', school: 'university',
+    surname: 'last', family: 'last', given: 'first', forename: 'first',
+    hear: 'source', heard: 'source', learn: 'source', know: 'source', referred: 'referral', referrer: 'referral',
+    experience: 'exp', exp: 'exp', yrs: 'year', years: 'year',
+    visa: 'sponsorship', sponsor: 'sponsorship', authorised: 'authorized', authorization: 'authorized', eligible: 'authorized',
+    hometown: 'city', town: 'city', residence: 'city', reside: 'city', located: 'city', location: 'city',
+    zip: 'pincode', postal: 'pincode', postcode: 'pincode', pin: 'pincode',
+    linkedin: 'linkedin', profile: 'profile', portfolio: 'portfolio', website: 'portfolio',
+    degree: 'qualification', education: 'qualification', highest: 'qualification',
+  }
+  const toks = (t) => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map((w) => SYN[w] || stem(w)))
   function similar(a, b) {
     const A = toks(a), B = toks(b)
     if (!A.size || !B.size) return 0
@@ -540,4 +571,165 @@ export function clickApply() {
     if (el && !/submit|send|easy apply/i.test(label(el))) { el.click(); return label(el) }
   }
   return ''
+}
+
+// After the form is filled: press Next / Continue / Save and continue, so a multi-page form
+// moves on by itself. Never Submit, Send, Apply, Finish or Review-and-submit: you press those.
+// Does nothing when a required field on this page is still empty. Returns the button text or ''.
+export function pressNext() {
+  const visible = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)
+  const label = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ')
+  const required = (el) => el.required || el.getAttribute('aria-required') === 'true'
+  const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), textarea, select')].filter(visible)
+  for (const el of fields) {
+    if (!required(el) || el.disabled) continue
+    if (el.type === 'radio' || el.type === 'checkbox') {
+      const group = el.name ? document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`) : [el]
+      if (![...group].some((g) => g.checked)) return ''
+    } else if (el.type === 'file') { if (!el.files?.length) return '' }
+    else if (!String(el.value || '').trim()) return ''
+  }
+  // a custom dropdown still saying "Select…" next to a required mark
+  for (const ctrl of document.querySelectorAll('[aria-required=true][role=combobox], [aria-required=true][aria-haspopup=listbox]')) {
+    if (visible(ctrl) && /^(select|select one|choose|search)/i.test(label(ctrl))) return ''
+  }
+  const STOPWORDS = /submit|send|finish|complete|apply|review and|confirm|sign|agree|accept|pay|delete|remove|withdraw|cancel|back|previous|upload/i
+  const want = [/^save (and|&) continue$/i, /^continue$/i, /^next$/i, /^next step$/i, /^next page$/i, /^save (and|&) next$/i,
+    /^proceed$/i, /^continue to next step$/i, /^go to next step$/i, /^next ›$/i, /^next >$/i, /^next →$/i]
+  const els = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit], a.button, a[class*=btn]')]
+    .filter((e) => visible(e) && !e.disabled && e.getAttribute('aria-disabled') !== 'true')
+  for (const re of want) {
+    const el = els.find((e) => re.test(label(e)))
+    if (el && !STOPWORDS.test(label(el))) { el.click(); return label(el) }
+  }
+  return ''
+}
+
+// Watches the page you are applying on (only pages opened with Apply in Job Radar):
+// 1. When you press Submit, checks the form first: required fields still empty, no resume
+//    attached, or a name / email / phone that is not yours. If something is wrong you see a
+//    note with "Go back" and "Submit anyway". It never presses Submit for you.
+// 2. Keeps a copy of your answers with the application in Job Radar (never passwords or IDs).
+// 3. After Submit, notices the "thank you for applying" page and tells Job Radar.
+export function guardPage(values, opts) {
+  if (window.__jrGuard) { window.__jrGuard.submitted = window.__jrGuard.submitted || !!opts?.afterSubmit; return 'again' }
+  const G = window.__jrGuard = { submitted: !!opts?.afterSubmit, ok: false, done: false }
+  const V = values || {}
+  const norm = (s) => (s || '').replace(/\s+/g, ' ').trim()
+  const visible = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)
+  const label = (e) => norm(e.innerText || e.value || e.getAttribute('aria-label') || '')
+  const NEVER = /password|aadhaa?r|\bpan\b|otp|captcha|bank|ifsc|account number|ssn|cvv|card/i
+  const qOf = (el) => {
+    const l = el.labels?.[0]?.innerText || el.getAttribute('aria-label') ||
+      (el.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.innerText || '').join(' ') ||
+      el.closest('fieldset')?.querySelector('legend')?.innerText ||
+      el.closest('[data-automation-id^=formField], .form-group, .field, .application-question, li, .question')?.querySelector('label, legend, .label, [class*=label]')?.innerText ||
+      el.placeholder || el.name || el.id || ''
+    return norm(l).replace(/\s*\*\s*$/, '').slice(0, 300)
+  }
+  const required = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(norm(el.labels?.[0]?.innerText || ''))
+  const fields = () => [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), textarea, select')].filter(visible)
+
+  function answers() {
+    const out = [], seen = new Set()
+    for (const el of fields()) {
+      if (el.type === 'password' || el.type === 'file') continue
+      const q = qOf(el)
+      if (!q || NEVER.test(q)) continue
+      let a = ''
+      if (el.type === 'radio') { if (!el.checked) continue; a = norm(el.labels?.[0]?.innerText || el.value) }
+      else if (el.type === 'checkbox') { if (!el.checked) continue; a = norm(el.labels?.[0]?.innerText || 'Yes') }
+      else if (el.tagName === 'SELECT') a = el.selectedIndex > 0 ? norm(el.options[el.selectedIndex].text) : ''
+      else a = norm(el.value)
+      if (!a) continue
+      const k = q + '|' + a
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({ q, a: a.slice(0, 4000) })
+    }
+    return out
+  }
+
+  function problems() {
+    const list = []
+    const groups = new Set()
+    for (const el of fields()) {
+      if (el.disabled) continue
+      const q = qOf(el) || 'A field'
+      if (el.type === 'radio' || el.type === 'checkbox') {
+        if (!required(el) || !el.name || groups.has(el.name)) continue
+        groups.add(el.name)
+        if (![...document.querySelectorAll(`input[name="${CSS.escape(el.name)}"]`)].some((g) => g.checked)) list.push(`Not answered: ${q.slice(0, 90)}`)
+        continue
+      }
+      if (el.type === 'file') {
+        if (!el.files?.length && (required(el) || /resume|\bcv\b/i.test(q + ' ' + el.name))) list.push(`No file attached: ${q.slice(0, 90)}`)
+        continue
+      }
+      const v = norm(el.tagName === 'SELECT' ? (el.selectedIndex > 0 ? el.value : '') : el.value)
+      if (!v) { if (required(el)) list.push(`Empty: ${q.slice(0, 90)}`); continue }
+      const hay = (q + ' ' + el.name + ' ' + el.id + ' ' + (el.getAttribute('autocomplete') || '')).toLowerCase()
+      if ((el.type === 'email' || /e-?mail/.test(hay)) && V.email && /@/.test(v) && !/(alternate|alternative|secondary|referr|manager)/.test(hay) && v.toLowerCase() !== V.email.toLowerCase())
+        list.push(`Email is ${v}, your email is ${V.email}`)
+      if ((el.type === 'tel' || /phone|mobile/.test(hay)) && V.phone && !/(alternate|alternative|code|ext)/.test(hay)) {
+        const a = v.replace(/\D/g, '').slice(-10), b = String(V.phone).replace(/\D/g, '').slice(-10)
+        if (a.length >= 10 && b.length >= 10 && a !== b) list.push(`Phone is ${v}, yours is ${V.phone}`)
+      }
+      if (/first.?name|given/.test(hay) && V.first_name && !/(father|mother|parent|referr|emergency)/.test(hay) && v.toLowerCase() !== String(V.first_name).toLowerCase())
+        list.push(`First name is "${v}", yours is "${V.first_name}"`)
+    }
+    return [...new Set(list)].slice(0, 12)
+  }
+
+  function note(list, btn) {
+    const host = document.createElement('div')
+    host.id = 'jr-check'
+    const sh = host.attachShadow({ mode: 'open' })
+    sh.innerHTML = `<style>
+      .b{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:2147483647;display:flex;align-items:center;justify-content:center;font:14px system-ui,sans-serif}
+      .c{background:#fff;color:#1b1f24;max-width:520px;width:92%;border-radius:10px;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+      h3{margin:0 0 8px;font-size:16px} ul{margin:8px 0 14px;padding-left:18px;max-height:260px;overflow:auto} li{margin:3px 0}
+      .r{display:flex;gap:8px;justify-content:flex-end} button{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid #c9ced6;background:#fff;cursor:pointer}
+      .p{background:#2f6fde;color:#fff;border-color:#2f6fde}</style>
+      <div class="b"><div class="c"><h3>Job Radar: check before you submit</h3><ul></ul>
+      <div class="r"><button class="s">Submit anyway</button><button class="p g">Go back and fix</button></div></div></div>`
+    const ul = sh.querySelector('ul')
+    for (const t of list) { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li) }
+    sh.querySelector('.g').onclick = () => host.remove()
+    sh.querySelector('.s').onclick = () => { host.remove(); G.ok = true; send(); btn.click() }
+    document.documentElement.appendChild(host)
+  }
+
+  function send() {
+    G.submitted = true
+    try { chrome.runtime.sendMessage({ type: 'jr-submit', answers: answers(), page: location.href }) } catch (e) {}
+  }
+
+  const SUBMIT = /^(submit|submit application|submit my application|submit your application|send application|send|apply|apply now|finish|complete application|complete|confirm and submit|review and submit|submit now)$/i
+  document.addEventListener('click', (ev) => {
+    if (!ev.isTrusted) return // our own "Submit anyway" click goes through
+    const btn = ev.target.closest?.('button, input[type=submit], [role=button], a')
+    if (!btn) return
+    const t = label(btn)
+    if (!SUBMIT.test(t) || fields().length < 2) return
+    if (G.ok) { send(); return }
+    const list = problems()
+    if (!list.length) { send(); return }
+    ev.preventDefault(); ev.stopImmediatePropagation()
+    note(list, btn)
+  }, true)
+
+  const THANKS = /thank you for (applying|your application|submitting)|thanks for (applying|your application)|application (has been |was )?(successfully )?(received|submitted|sent)|we('ve| have) received your application|successfully (applied|submitted)|you have (successfully )?applied|your application is (complete|on its way)/i
+  let n = 0
+  const tick = () => {
+    if (G.done || ++n > 300) return
+    if (G.submitted && THANKS.test((document.body?.innerText || '').slice(0, 20000))) {
+      G.done = true
+      try { chrome.runtime.sendMessage({ type: 'jr-done', page: location.href }) } catch (e) {}
+      return
+    }
+    setTimeout(tick, 2000)
+  }
+  setTimeout(tick, 800)
+  return 'on'
 }

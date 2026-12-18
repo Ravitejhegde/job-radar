@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Radar Autofill",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Fills job application forms you open from your Job Radar app on this PC. You review and press Submit yourself.",
   "permissions": [
     "activeTab",
@@ -36,5 +36,17 @@
     "16": "icon16.png",
     "48": "icon48.png",
     "128": "icon128.png"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1:8000/*",
+        "http://localhost:8000/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
 }
