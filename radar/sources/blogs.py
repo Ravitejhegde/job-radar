@@ -10,6 +10,8 @@ Only the feed is read (one request per site per run), never the site's pages.
 
 from __future__ import annotations
 
+import asyncio
+
 import hashlib
 import re
 from email.utils import parsedate_to_datetime
@@ -158,16 +160,24 @@ async def fetch_all(client: httpx.AsyncClient, feeds: list[str],
                     retries: int = 1) -> list[SourceResult]:
     out: list[SourceResult] = []
     for url in feeds:
-        res = SourceResult(NAME, urlsplit(url).netloc, calls=1)
-        try:
-            r = await client.get(url, headers={"Accept": "application/rss+xml, application/xml"})
-            if r.status_code >= 400:
-                raise SourceError(f"HTTP {r.status_code}")
-            res.jobs = parse(url, r.text)
-        except SourceError as exc:
-            res.error = str(exc)
-        except (httpx.HTTPError, ValueError) as exc:
-            res.error = f"network error: {exc.__class__.__name__}"
+        host = urlsplit(url).netloc
+        res = SourceResult(NAME, host, calls=1)
+        for attempt in range(2):  # one retry: small blogs drop connections now and then
+            try:
+                r = await client.get(url, headers={"Accept": "application/rss+xml, application/xml"},
+                                     timeout=30)
+                if r.status_code >= 400:
+                    raise SourceError(f"{host}: HTTP {r.status_code}")
+                res.jobs = parse(url, r.text)
+                res.error = None
+                break
+            except SourceError as exc:
+                res.error = str(exc)
+                break
+            except (httpx.HTTPError, ValueError) as exc:
+                res.error = f"{host}: site not reachable ({exc.__class__.__name__}), other blogs still read"
+                if attempt == 0:
+                    await asyncio.sleep(2)
         out.append(res)
     return out
 

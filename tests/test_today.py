@@ -179,7 +179,37 @@ def test_workday_site_name_is_found_and_learnt(tmp_path, monkeypatch):
     assert workday._load_sites()["cisco.wd5/cisco"] == "External"
     hits.clear()
     asyncio.run(run())
+    assert hits == []  # read less than 3 hours ago: skipped
+    workday._set("last:cisco.wd5/cisco", None)
+    asyncio.run(run())
     assert hits == ["/wday/cxs/cisco/External/jobs"]  # remembered: one call
     assert workday.learn_from_links(
         ["https://acme.wd3.myworkdayjobs.com/en-US/Acme_Jobs/job/Bengaluru/SE_R1"]) == 1
     assert workday._load_sites()["acme.wd3/acme"] == "Acme_Jobs"
+
+
+def test_workday_403_pauses_the_company(tmp_path, monkeypatch):
+    import asyncio
+
+    import httpx
+    import pytest
+
+    from radar.sources import workday
+
+    monkeypatch.setenv("JOBRADAR_HOME", str(tmp_path))
+    hits = []
+
+    def handler(req):
+        hits.append(req.url.path)
+        assert req.headers["Origin"] == "https://intel.wd1.myworkdayjobs.com"
+        return httpx.Response(403)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await workday.fetch(c, "intel.wd1/intel/External", retries=0)
+
+    with pytest.raises(workday.Paused):
+        asyncio.run(run())
+    assert len(hits) == 1  # no guessing after a 403
+    hits.clear()
+    assert asyncio.run(run()) == [] and hits == []  # resting, not a failure

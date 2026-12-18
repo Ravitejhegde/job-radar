@@ -24,6 +24,17 @@ PAGE = 20  # Workday's maximum
 MAX_PAGES = 6
 MAX_DETAILS = 40  # full JD for every recent India job: the experience check needs it
 MAX_DAYS = 7
+EVERY_HOURS = 3  # each company at most every 3 hours: Workday blocks (HTTP 403) callers that ask too often
+PAUSE_HOURS = 12  # after a 403, leave that company alone this long
+_SLOW: dict[int, asyncio.Semaphore] = {}  # at most 2 Workday companies at a time (per event loop)
+
+
+def _slow() -> asyncio.Semaphore:
+    loop = id(asyncio.get_running_loop())
+    if loop not in _SLOW:
+        _SLOW.clear()
+        _SLOW[loop] = asyncio.Semaphore(2)
+    return _SLOW[loop]
 
 _POSTED = re.compile(r"posted\s+(today|yesterday|(\d+)\+?\s+days?\s+ago)", re.I)
 
@@ -99,6 +110,39 @@ def learn_from_links(urls: list[str]) -> int:
     return n
 
 
+def _headers(host: str, site: str) -> dict[str, str]:
+    """What Workday's own career page sends with this call."""
+    origin = f"https://{host}.myworkdayjobs.com"
+    return {"Accept-Language": "en-US", "Accept": "application/json",
+            "Content-Type": "application/json", "Origin": origin, "Referer": f"{origin}/{site}"}
+
+
+def _stamp(key: str) -> datetime | None:
+    v = _load_sites().get(key)
+    try:
+        return datetime.fromisoformat(v) if v else None
+    except ValueError:
+        return None
+
+
+def _set(key: str, value: str | None) -> None:
+    import json
+
+    data = _load_sites()
+    if value is None:
+        data.pop(key, None)
+    else:
+        data[key] = value
+    try:
+        _sites_file().write_text(json.dumps(data, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+class Paused(SourceError):
+    """Workday asked us to slow down for this company; not a real failure."""
+
+
 async def _first_page(client: httpx.AsyncClient, host: str, tenant: str, site: str,
                       retries: int) -> tuple[str, dict[str, Any]]:
     """Find a site name Workday accepts: the saved one, the configured one, then guesses."""
@@ -119,11 +163,15 @@ async def _first_page(client: httpx.AsyncClient, host: str, tenant: str, site: s
         try:
             data = await post_json(client, f"https://{host}.myworkdayjobs.com/wday/cxs/{tenant}/{s}/jobs",
                                    body, retries=retries if i < 2 else 0,
-                                   headers={"Accept-Language": "en-US"})
+                                   headers=_headers(host, s))
         except NotFound as exc:
             last = exc
             continue
         except SourceError as exc:
+            if "403" in str(exc) or "429" in str(exc):
+                _set(f"pause:{host}/{tenant}", datetime.now(UTC).isoformat())
+                raise Paused(f"Workday asked to slow down (HTTP {str(exc)[-3:]}): "
+                             f"paused {PAUSE_HOURS} h") from exc
             if "422" not in str(exc) and "400" not in str(exc):
                 raise
             last = exc
@@ -143,6 +191,22 @@ async def fetch(
     client: httpx.AsyncClient, slug: str, retries: int = 2, company: str | None = None
 ) -> list[Job]:
     host, tenant, site = split_slug(slug)
+    now = datetime.now(UTC)
+    paused = _stamp(f"pause:{host}/{tenant}")
+    if paused and now - paused < timedelta(hours=PAUSE_HOURS):
+        return []  # resting after a 403: quietly skipped, not a failure
+    last = _stamp(f"last:{host}/{tenant}")
+    if last and now - last < timedelta(hours=EVERY_HOURS):
+        return []  # read less than 3 hours ago; its jobs are already saved
+    async with _slow():
+        jobs = await _fetch(client, host, tenant, site, retries, company)
+    _set(f"last:{host}/{tenant}", now.isoformat())
+    _set(f"pause:{host}/{tenant}", None)
+    return jobs
+
+
+async def _fetch(client: httpx.AsyncClient, host: str, tenant: str, site: str, retries: int,
+                 company: str | None) -> list[Job]:
     site, first = await _first_page(client, host, tenant, site, retries)
     base = f"https://{host}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
     slug = f"{host}/{tenant}/{site}"
@@ -158,7 +222,8 @@ async def fetch(
             continue
         data = await post_json(client, f"{base}/jobs", {
             "appliedFacets": {}, "limit": PAGE, "offset": page * PAGE, "searchText": "India"},
-            retries=retries, headers={"Accept-Language": "en-US"})
+            retries=retries, headers=_headers(host, site))
+        await asyncio.sleep(0.4)
         batch = data.get("jobPostings") or []
         posts.extend(batch)
         days = [posted_days(p.get("postedOn")) for p in batch]
@@ -171,14 +236,19 @@ async def fetch(
     keep = fresh + [p for p in keep if p not in fresh]
     # Newest first, so today's jobs always get their full description.
     keep.sort(key=lambda p: posted_days(p.get("postedOn")) or 0)
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(2)
 
     async def detail(p: dict[str, Any]) -> dict[str, Any] | None:
         async with sem:
             for _ in range(2):
                 try:
-                    return await get_json(client, base + p["externalPath"], retries=1)
-                except SourceError:
+                    d = await get_json(client, base + p["externalPath"], retries=1,
+                                       headers=_headers(host, site))
+                    await asyncio.sleep(0.3)
+                    return d
+                except SourceError as exc:
+                    if "403" in str(exc) or "429" in str(exc):
+                        return None  # slow down: keep what we have
                     await asyncio.sleep(0.5)
             return None
 
