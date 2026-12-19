@@ -18,6 +18,28 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.7.0 (Job Radar v6.23): saves jobs you apply to on any site
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+- **Any job site, no Job Radar needed.** Apply on LinkedIn, Naukri, Indeed, foundit, Internshala,
+  Instahyre, Glassdoor, Wellfound or any company careers page (Workday, Greenhouse, Lever,
+  SuccessFactors, iCIMS, Darwinbox...). When you press Submit (or one-click Apply on Naukri-style
+  sites) and the site says "application sent" / "thank you for applying", the job is saved in
+  Job Radar > **Applications** as Applied.
+- **What is saved:** job title, company, location, salary, experience, work mode, posted date,
+  the full job description (kept even after the posting is removed), skills it asks for and the
+  ones you have, the site name, the job link, and a follow-up date 7 days later. Read from the
+  page itself (schema.org JobPosting data first, then the site's own layout, then the page text).
+- **Apply button opens another tab or site?** The job you were looking at is remembered for that
+  tab and for tabs it opens for 3 hours, so LinkedIn -> company site still saves the LinkedIn job.
+- **A note appears** bottom-right: "Saved to Job Radar: Applied ✓" with **Undo**. If Submit was
+  pressed and the form went away but no thank-you message showed, it is saved with "please check".
+- **Job Radar not running?** The job is kept in the browser and saved when the app is next open.
+- **Turn it off** in the extension popup: "Save jobs I apply to on any site".
+- Privacy: it reads only the page you are on, keeps the job in this browser until you submit,
+  and sends it only to your own app at 127.0.0.1:8000. It never clicks or fills anything by itself.
+
 ## New in 1.6.0 (Job Radar v6.20)
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

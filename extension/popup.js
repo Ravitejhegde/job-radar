@@ -65,8 +65,20 @@ $('draft').onclick = async () => {
 
 $('applied').onclick = async () => {
   try {
+    let job = null
+    try { // the job as the page shows it (read by tracker.js on this tab)
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => (window.__jrExtract ? window.__jrExtract() : null) })
+      job = r?.result
+    } catch (e) { /* not readable */ }
+    const company = $('company').value.trim() || job?.company || ''
+    const title = $('title').value.trim() || job?.title || ''
+    if (job && !intent) {
+      const r = await api('/api/apply/track', { ...job, company, title, url: job.url || tab.url, page_url: tab.url, confirmed: true })
+      $('applied').textContent = r.already ? 'Already in My applications ✓' : 'Saved in My applications ✓'
+      return
+    }
     await api('/api/status', {
-      url: intent?.url || info.url || tab.url, company: $('company').value.trim(), title: $('title').value.trim(),
+      url: intent?.url || info.url || tab.url, company, title,
       status: 'applied', job_id: intent?.job_id || null, resume: $('resume').value ? $('resume').selectedOptions[0]?.text : '',
       note: 'Applied on ' + new URL(tab.url).hostname,
     })
@@ -80,3 +92,8 @@ init()
 const autoNextBox = document.getElementById('autonext')
 chrome.storage.local.get('autoNext').then((o) => { autoNextBox.checked = o.autoNext !== false })
 autoNextBox.addEventListener('change', () => chrome.storage.local.set({ autoNext: autoNextBox.checked }))
+
+// Any-site tracking (on by default): tracker.js saves jobs you submit on any job site.
+const trackBox = document.getElementById('trackany')
+chrome.storage.local.get('trackAny').then((o) => { trackBox.checked = o.trackAny !== false })
+trackBox.addEventListener('change', () => chrome.storage.local.set({ trackAny: trackBox.checked }))

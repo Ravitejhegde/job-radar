@@ -8,6 +8,9 @@
 //    the application; the "thank you for applying" page marks it applied in Job Radar and,
 //    in queue mode, opens the next job from Today.
 // 5. "Open in tabs" on the Today page opens several jobs at once (through bridge.js).
+// 6. Any job site (tracker.js): the job you look at is remembered for the tab (and for tabs it
+//    opens, e.g. LinkedIn's Apply opening the company site). When you submit and the site says
+//    "application sent", the job is saved as Applied in Job Radar with what the page showed.
 import { activeTab, readPage, autofill, api, pressApply, pressNextStep, guard } from './flow.js'
 
 const MAX_NEXT = 10
@@ -92,7 +95,8 @@ async function stepOn(tabId, res, go) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(
-  ['intent:' + tabId, 'pressed:' + tabId, 'next:' + tabId, 'submitted:' + tabId, 'answers:' + tabId]))
+  ['intent:' + tabId, 'pressed:' + tabId, 'next:' + tabId, 'submitted:' + tabId, 'answers:' + tabId,
+    'seen:' + tabId, 'tpend:' + tabId]))
 
 async function openNext(tabId, it) {
   const skip = (await sget('queueSkip')) || []
@@ -143,3 +147,109 @@ async function onDone(tabId, msg) {
   badge(tabId, '✓', '#1f8a4c')
   if (it.queue) setTimeout(() => openNext(tabId, it).catch(() => {}), 2500)
 }
+
+// ------------------------------------------------------------ any-site tracking (1.7.0)
+const SEEN_MS = 3 * 3600 * 1000 // a job you looked at counts for 3 hours in that tab
+const PEND_MS = 10 * 60 * 1000 // after Submit, wait up to 10 minutes for "application sent"
+
+const trackOn = async () => (await chrome.storage.local.get('trackAny')).trackAny !== false
+const same = (a, b) => !!(a && b && ((a.url && a.url === b.url) ||
+  (a.company && b.company && a.company.toLowerCase() === b.company.toLowerCase())))
+
+function fillBlanks(a, b) {
+  const out = { ...a }
+  if (!b) return out
+  for (const k of ['company', 'title', 'location', 'salary', 'experience', 'work_mode', 'jd', 'posted']) {
+    if (!out[k] && b[k]) out[k] = b[k]
+  }
+  if (k2(b.jd) > k2(out.jd) && same(a, b)) out.jd = b.jd
+  return out
+}
+const k2 = (s) => (s || '').length
+
+// The job this application is for: the page itself when it clearly shows one job, otherwise
+// the job you were looking at in this tab (or in the tab that opened it).
+async function pickJob(tabId, current) {
+  const seen = await sget('seen:' + tabId)
+  const fresh = seen && Date.now() - seen.at < SEEN_MS ? seen.job : null
+  if (current?.title && current.score >= 4) return fillBlanks(current, same(current, fresh) ? fresh : null)
+  if (fresh) return fillBlanks(fresh, current && same(fresh, current) ? current : null)
+  return current?.title && current.score >= 3 ? current : null
+}
+
+chrome.tabs.onCreated.addListener(async (tab) => {
+  if (!tab.openerTabId) return
+  const seen = await sget('seen:' + tab.openerTabId)
+  if (seen && Date.now() - seen.at < SEEN_MS) await sset('seen:' + tab.id, seen)
+})
+
+async function flushQueue() {
+  const q = (await chrome.storage.local.get('trackQueue')).trackQueue || []
+  if (!q.length) return
+  const left = []
+  for (const body of q) {
+    try { await api('/api/apply/track', body) } catch (e) { left.push(body) }
+  }
+  await chrome.storage.local.set({ trackQueue: left.slice(-100) })
+}
+
+async function saveTracked(tabId, pend, msg) {
+  const job = fillBlanks(pend.job || {}, msg.job && same(pend.job, msg.job) ? msg.job : null)
+  if (!job.title && !job.company) return
+  const key = 'tsaved:' + (job.url || pend.page)
+  if (await sget(key)) return
+  await sset(key, Date.now())
+  await chrome.storage.session.remove('tpend:' + tabId)
+  const body = {
+    url: job.url || pend.page, page_url: msg.page || pend.page, company: job.company || '', title: job.title || '',
+    location: job.location || '', salary: job.salary || '', experience: job.experience || '',
+    work_mode: job.work_mode || '', jd: job.jd || '', site: job.site || '', posted: job.posted || '',
+    confirmed: !!msg.confirmed,
+  }
+  let r = null, queued = false
+  try { r = await api('/api/apply/track', body); flushQueue().catch(() => {}) } catch (e) {
+    queued = true
+    const q = (await chrome.storage.local.get('trackQueue')).trackQueue || []
+    q.push(body)
+    await chrome.storage.local.set({ trackQueue: q.slice(-100) })
+  }
+  badge(tabId, queued ? '…' : '✓', queued ? '#d97706' : '#1f8a4c')
+  chrome.tabs.sendMessage(tabId, {
+    type: 'jr-t-saved', title: body.title, company: body.company, confirmed: body.confirmed, queued,
+    app_id: r?.app_id, created: r?.created, before: r?.before, already: r?.already,
+  }, { frameId: 0 }).catch(() => {})
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  const tabId = sender.tab?.id
+  if (!tabId || !String(msg?.type || '').startsWith('jr-t-')) return
+  ;(async () => {
+    if (msg.type === 'jr-t-undo') {
+      try { await api('/api/apply/track/undo', { app_id: msg.app_id, created: !!msg.created, before: msg.before || null }); return { ok: true } } catch (e) { return { ok: false } }
+    }
+    if (!(await trackOn())) return null
+    if (await sget('intent:' + tabId)) return null // opened from Job Radar: the autofill flow saves it
+    if (msg.type === 'jr-t-seen' && msg.job?.title) {
+      await sset('seen:' + tabId, { job: msg.job, at: Date.now() })
+      return null
+    }
+    if (msg.type === 'jr-t-submit') {
+      const job = await pickJob(tabId, msg.job)
+      const old = await sget('tpend:' + tabId)
+      await sset('tpend:' + tabId, {
+        job: job || old?.job || null, at: Date.now(), page: msg.page,
+        strong: !!msg.strong || !!old?.strong,
+      })
+      return null
+    }
+    const pend = await sget('tpend:' + tabId)
+    const live = pend && Date.now() - pend.at < PEND_MS
+    if (msg.type === 'jr-t-state') return live ? { pending: true, strong: !!pend.strong } : { pending: false }
+    if (msg.type === 'jr-t-done' && live && pend.job && (msg.confirmed || pend.strong)) await saveTracked(tabId, pend, msg)
+    return null
+  })().then(reply, () => reply(null))
+  return true
+})
+
+chrome.runtime.onStartup.addListener(() => { flushQueue().catch(() => {}) })
+flushQueue().catch(() => {})

@@ -1285,6 +1285,113 @@ def apply_submitted(body: SubmittedIn) -> dict[str, Any]:
     return {"ok": True, "app_id": row["id"], "status": row["status"], "answers_saved": n}
 
 
+# ---------------------------------------------------------------- any-site tracking (v6.23)
+
+
+class TrackIn(BaseModel):
+    """A job you applied to on any site, read from the page by the extension."""
+    url: str  # the job's own page (where the details were read)
+    page_url: str = ""  # the page where Submit was pressed / the thank-you page
+    company: str = ""
+    title: str = ""
+    location: str = ""
+    salary: str = ""
+    experience: str = ""
+    work_mode: str = ""
+    jd: str = ""
+    site: str = ""  # e.g. "LinkedIn", "Naukri", "careers.acme.com"
+    posted: str = ""
+    confirmed: bool = True  # False: Submit was pressed but no thank-you page was seen
+    answers: list[dict[str, str]] = []
+
+
+def _job_id_for(url: str) -> int | None:
+    """The same job in your Job Radar search, if it is there (by link)."""
+    from radar.tracking import canonical_url
+
+    if not url or not Paths.jobs_db.exists():
+        return None
+    key = canonical_url(url)
+    with contextlib.suppress(Exception), Store(Paths.jobs_db) as store:
+        for r in store.db.execute("SELECT id FROM jobs WHERE url = ? OR apply_url = ? "
+                                   "OR url = ? OR apply_url = ?", (url, url, key, key)):
+            return int(r["id"])
+    return None
+
+
+@app.post("/api/apply/track")
+def apply_track(body: TrackIn) -> dict[str, Any]:
+    """Saves an application the extension saw you submit on any job site (LinkedIn, Naukri,
+    Indeed, company career pages...). Only what the page showed; nothing is sent out."""
+    url = body.url or body.page_url
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "a job link is needed")
+    job_id = _job_id_for(url)
+    details: dict[str, Any] = {}
+    if job_id:
+        details = _job_details(job_id, body.company)
+    for k in ("company", "title", "location", "salary", "experience", "work_mode", "jd"):
+        v = (getattr(body, k) or "").strip()
+        if v and not details.get(k):
+            details[k] = v[:30000] if k == "jd" else v[:300]
+    if not details.get("company") and not details.get("title"):
+        raise HTTPException(400, "could not read the job title or company from the page")
+    if body.jd and not details.get("skills_required"):
+        need = apps_mod.skills_in(f"{details.get('title', '')} {body.jd}")
+        prof = load_profile(Paths.profile)
+        mine = {s.lower() for s in (prof.career.skills.all() if prof else [])}
+        details["skills_required"] = need
+        details["skills_matched"] = [x for x in need if x in mine]
+    if not details.get("salary") and body.jd:
+        details["salary"] = apps_mod.salary_in(body.jd)
+    if body.site:
+        details["source"] = details.get("source") or body.site
+    with contextlib.suppress(Exception):  # which resume you probably sent
+        sug = kit_mod.suggest_resume(details.get("company", ""), details.get("jd", ""), Paths.data)
+        if sug.get("resume"):
+            details.setdefault("resume", sug["resume"]["name"])
+    note = (f"Saved by the extension on {body.site or _host(url)}"
+            + ("" if body.confirmed else " (Submit pressed, no thank-you page seen: please check)"))
+    with _apps() as con:
+        before = apps_mod.find(con, url)
+        try:
+            row = apps_mod.record(con, url, "applied", note, **details)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        n = (apps_mod.save_answers(con, row["id"], body.answers, body.page_url)
+             if body.answers else 0)
+    if not before or before["status"] != "applied":
+        append_status(url, row["company"], row["title"],
+                      apps_mod.CSV_STATUS.get("applied", "applied"), Paths.status, notes=note)
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True, "app_id": row["id"], "company": row["company"], "title": row["title"],
+            "created": before is None, "before": before["status"] if before else None,
+            "already": bool(before and before["status"] == "applied"), "answers_saved": n}
+
+
+class UndoIn(BaseModel):
+    app_id: int
+    created: bool = False
+    before: str | None = None
+
+
+@app.post("/api/apply/track/undo")
+def apply_track_undo(body: UndoIn) -> dict[str, Any]:
+    """'Undo' on the extension's "Saved to Job Radar" note: removes it, or puts back the
+    status it had before."""
+    with _apps() as con:
+        try:
+            row = apps_mod.get(con, body.app_id)
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+        if body.created:
+            apps_mod.delete(con, body.app_id)
+        elif body.before and body.before != row["status"] and body.before in apps_mod.STATUSES:
+            apps_mod.record(con, row["url"], body.before, "Undo: not applied")
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True}
+
+
 class NextIn(BaseModel):
     hours: int = 24
     include_interns: bool = False
