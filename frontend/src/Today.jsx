@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, Copy, ExternalLink, FileText, Layers, Play, SkipForward, Sunrise } from 'lucide-react'
+import { CheckCircle2, Copy, ExternalLink, FileText, Layers, Mail, Play, SkipForward, Sunrise } from 'lucide-react'
 import { get, post } from './api.js'
 import { JobDrawer } from './PrivateTab.jsx'
 import { PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
@@ -133,6 +133,22 @@ function SourcesCheck({ open }) {
   )
 }
 
+// Important job emails (shortlisted, interview, test, offer...) waiting on the Job emails page.
+function MailBanner({ go }) {
+  const [m, setM] = useState(null)
+  const load = useCallback(() => get('/api/inbox/summary').then(setM).catch(() => {}), [])
+  useEffect(() => { load() }, [load])
+  useOnEvent((ev) => { if (ev.name === 'inbox_scan' || ev.type === 'inbox_changed') load() }, [load])
+  if (!m || !m.important) return null
+  return (
+    <button type="button" className="card mail-banner" onClick={() => go('mail')}>
+      <Mail size={18} />
+      <span><b>{m.important} important job email{m.important > 1 ? 's' : ''}</b>{m.unseen_important ? ` (${m.unseen_important} new)` : ''}: {m.top.map((t) => `${t.label}${t.company ? ' · ' + t.company : ''}`).join(', ')}</span>
+      <span className="spacer" /><span className="link">Open Job emails</span>
+    </button>
+  )
+}
+
 export default function Today({ meta, go }) {
   const [hours, setHours] = usePersist('today.hours', 24)
   const [target, setTarget] = usePersist('today.target', 30)
@@ -195,6 +211,7 @@ export default function Today({ meta, go }) {
       <PageHeader title="Today" sub="Jobs that accept 0 years of experience, newest first. Apply, then mark it." >
         <TaskButton name="private_fetch" label="Find new jobs now" onDone={reload} />
       </PageHeader>
+      <MailBanner go={go} />
       <div className="card today-head">
         <div className="today-progress">
           <Sunrise size={22} />

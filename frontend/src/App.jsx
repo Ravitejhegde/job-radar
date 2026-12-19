@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BarChart3, Briefcase, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Moon, Search,
+  BarChart3, Briefcase, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Mail, Moon, Search,
   Settings, Sun, Sunrise, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
@@ -15,6 +15,7 @@ import Today from './Today.jsx'
 import TopPicks from './TopPicks.jsx'
 import { NumbersTab } from './TrackTabs.jsx'
 import Applications from './Applications.jsx'
+import JobEmails from './JobEmails.jsx'
 import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
@@ -24,6 +25,7 @@ const PAGES = [
   { id: 'jobs', label: 'Private jobs', icon: Briefcase, group: 'Find' },
   { id: 'it', label: 'All IT jobs', icon: Cpu, group: 'Find' },
   { id: 'govt', label: 'Government jobs', icon: Landmark, group: 'Find' },
+  { id: 'mail', label: 'Job emails', icon: Mail, group: 'Apply' },
   { id: 'apps', label: 'Applications', icon: ClipboardList, group: 'Apply' },
   { id: 'applykit', label: 'Apply kit & resumes', icon: FileText, group: 'Apply' },
   { id: 'stats', label: 'Numbers', icon: BarChart3, group: 'Apply' },
@@ -45,6 +47,9 @@ export default function App() {
   const [error, setError] = useState('')
   const [toasts, setToasts] = useState([])
   const [sched, setSched] = useState(null)
+  const [mailNew, setMailNew] = useState(0)
+  const loadMail = useCallback(() => get('/api/inbox/summary').then((m) => setMailNew(m.unseen_important || 0)).catch(() => {}), [])
+  useEffect(() => { loadMail() }, [loadMail])
   const loadSched = useCallback(() => get('/api/schedule').then(setSched).catch(() => {}), [])
   useEffect(() => { loadSched(); const t = setInterval(loadSched, 60000); return () => clearInterval(t) }, [loadSched])
   const toast = useCallback((text, tone) => {
@@ -54,6 +59,21 @@ export default function App() {
   }, [])
   useLiveEvents((ev) => {
     loadSched()
+    if (ev.type === 'inbox_changed') { loadMail(); return }
+    if (ev.type === 'job_email') {
+      const text = `${ev.label}${ev.company ? ' · ' + ev.company : ''}: ${ev.subject}`
+      toast(text, 'good')
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const n = new Notification('Job Radar: important job email', { body: text, icon: '/favicon.png' })
+        n.onclick = () => { window.focus(); go('mail') }
+      }
+      return
+    }
+    if (ev.type === 'task_done' && ev.name === 'inbox_scan') {
+      loadMail()
+      if (ev.code !== 0) toast('Could not read your mail. Open Job emails to see why.', 'bad')
+      return
+    }
     if (ev.type === 'reminder') {
       toast(ev.text, 'bad')
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -102,6 +122,7 @@ export default function App() {
             {PAGES.filter((p) => p.group === g).map((p) => (
               <a key={p.id} href={'#/' + p.id} className={'nav-item' + (page === p.id ? ' on' : '')}>
                 <p.icon size={18} /><span>{p.label}</span>
+                {p.id === 'mail' && mailNew > 0 && <span className="nav-badge">{mailNew}</span>}
               </a>
             ))}
           </nav>
@@ -135,6 +156,7 @@ export default function App() {
           {page === 'jobs' && <><PageHeader title="Private jobs" sub="Every matching job, best first" /><PrivateTab meta={meta} goProfile={() => go('profile')} /></>}
           {page === 'it' && <><PageHeader title="All IT jobs" sub="Every IT role in India, any level. Not limited by your profile" /><ItJobs meta={meta} /></>}
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
+          {page === 'mail' && <JobEmails />}
           {page === 'apps' && <><PageHeader title="Applications" sub="Every job you applied to, with its full history" /><Applications /></>}
           {page === 'applykit' && <><PageHeader title="Apply kit & resumes" sub="Answers the autofill extension uses" /><ApplyTab /></>}
           {page === 'stats' && <><PageHeader title="Numbers" /><NumbersTab /></>}

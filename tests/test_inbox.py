@@ -1,0 +1,194 @@
+"""Job emails page: which emails count as important job emails, and the API around them."""
+
+from email.message import EmailMessage
+
+import pytest
+
+from radar import applications as apps_mod
+from radar import inbox
+from tests.test_webapp import client  # noqa: F401 - fixture
+from webapp import api
+
+
+def _msg(subject, sender, body, html=None, mid=None, headers=None):
+    m = EmailMessage()
+    m["Subject"], m["From"], m["To"] = subject, sender, "me@gmail.com"
+    m["Date"] = "Fri, 18 Dec 2026 10:00:00 +0530"
+    m["Message-ID"] = mid or f"<{abs(hash(subject + sender))}@mail.example>"
+    for k, v in (headers or {}).items():
+        m[k] = v
+    m.set_content(body)
+    if html:
+        m.add_alternative(html, subtype="html")
+    return m
+
+
+CASES = [
+    # (subject, sender, body, expected category or None)
+    ("Interview invitation: Software Engineer at Acme",
+     "Acme Recruiting <no-reply@us.greenhouse-mail.io>",
+     "Hi Ravi, you have been shortlisted. Please book your slot for the technical round on "
+     "22 Dec 2026 using the link below.", "interview"),
+    ("Congratulations! You are shortlisted for the next round",
+     "Talent Team <careers@zentech.in>",
+     "We are happy to inform you that your application for Graduate Engineer Trainee has been "
+     "moved to the next round.", "interview"),
+    ("Online assessment for Associate Developer role",
+     "Infosys Careers <careers@infosys.com>",
+     "Please complete the online test on HackerRank before 21 December 2026. Test link: "
+     "https://www.hackerrank.com/test/abc123", "assessment"),
+    ("Offer letter - Trainee Software Engineer",
+     "HR <hr@brightsoft.com>",
+     "We are delighted to offer you the position of Trainee Software Engineer. Your joining "
+     "date is 5 Jan 2027. Please find the offer letter attached.", "offer"),
+    ("Update on your application",
+     "Northwind Hiring <no-reply@hire.lever.co>",
+     "Thank you for your interest in Northwind. Unfortunately, we have decided to move forward "
+     "with other candidates for the Backend Intern position.", "rejected"),
+    ("Thank you for applying to Contoso",
+     "Contoso <noreply@myworkday.com>",
+     "We have received your application for Junior Developer. Our team will review it.",
+     "update"),
+    ("Opportunity at Fabrikam - Java Developer (0-1 yrs)",
+     "Priya Sharma <priya.sharma@fabrikam.com>",
+     "Hi, I came across your profile on Naukri and think you would be a great fit for a Java "
+     "developer role in Bengaluru. Would you be open to a quick call? Please share your "
+     "updated resume.", "recruiter"),
+    ("KEA Recruitment 2026: Admit card released",
+     "KEA <noreply@kea.kar.nic.in>",
+     "The admit card for the Assistant Programmer recruitment exam is available. Exam date: "
+     "10 January 2027.", "govt"),
+    ("TCS off campus drive for 2025 batch - register before 24 Dec",
+     "Fresher Updates <jobs@freshersworld.com>",
+     "TCS is hiring freshers through an off campus drive. Register before 24 Dec 2026.",
+     "drive"),
+    ("Your OTP for login is 482910",
+     "HDFC Bank <alerts@hdfcbank.net>",
+     "Your one time password is 482910. Do not share it with anyone.", None),
+    ("Your Amazon order has been delivered",
+     "Amazon <shipment-tracking@amazon.in>",
+     "Your package was delivered. Rate your experience.", None),
+    ("Weekend plans?", "Friend <friend@gmail.com>", "Shall we go for a movie on Saturday?", None),
+]
+
+
+@pytest.mark.parametrize(("subject", "sender", "body", "want"), CASES)
+def test_classify(subject, sender, body, want):
+    got = inbox.read_message(_msg(subject, sender, body))
+    assert (got.category if got else None) == want
+
+
+def test_linkedin_alert_is_openings_with_jobs():
+    html = """<table><tr><td><a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trk=x">
+      Software Engineer - Fresher</a></td></tr><tr><td>Acme India · Bengaluru, Karnataka</td></tr>
+      <tr><td><a href="https://www.linkedin.com/comm/jobs/view/4012345679/">Python Developer</a>
+      </td></tr><tr><td>Globex · Hyderabad</td></tr></table>"""
+    f = inbox.read_message(_msg("Software Engineer: Acme India and more interview opportunities",
+                                "LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>",
+                                "New jobs match your preferences.", html))
+    assert f.category == "openings" and not f.important
+    assert [j["title"] for j in f.jobs] == ["Software Engineer - Fresher", "Python Developer"]
+    assert f.jobs[0]["url"] == "https://www.linkedin.com/jobs/view/4012345678/"
+
+
+def test_details_extracted():
+    f = inbox.read_message(_msg(*CASES[2][:3]))
+    assert f.important and f.company == "Infosys"
+    assert "21 December 2026" in f.when
+    assert f.links == ["https://www.hackerrank.com/test/abc123"]
+    o = inbox.read_message(_msg(*CASES[0][:3]))
+    assert o.company == "Acme" and "22 Dec 2026" in o.when
+
+
+def test_marketing_opportunity_mail_is_not_recruiter():
+    f = inbox.read_message(_msg(
+        "An exciting opportunity to upskill", "EduCorp <newsletter@educorp.com>",
+        "Join our data science course. Exciting opportunity for your career!",
+        headers={"List-Unsubscribe": "<https://educorp.com/u>"}))
+    assert f is None or f.category != "recruiter"
+
+
+def test_worth_reading_skips_noise_by_headers():
+    assert not inbox.worth_reading("Payment received", "Bank <alerts@bank.com>",
+                                   "List-Unsubscribe: x")
+    assert inbox.worth_reading("Hi Ravi", "Priya <priya@fabrikam.com>")
+    assert inbox.worth_reading("Anything", "x <no-reply@greenhouse-mail.io>")
+
+
+def test_save_links_application(tmp_path):
+    acon = apps_mod.connect(tmp_path / "apps.db")
+    apps_mod.record(acon, "https://boards.greenhouse.io/acme/jobs/1", "applied",
+                    company="Acme", title="Software Engineer")
+    rows = apps_mod.listing(acon, "", "", "updated")
+    con = inbox.connect(tmp_path / "inbox.db")
+    f = inbox.read_message(_msg(*CASES[0][:3]))
+    assert inbox.save(con, [f], rows) == 1
+    assert inbox.save(con, [f], rows) == 0  # same email twice is stored once
+    item = inbox.listing(con, "important")[0]
+    assert item["app_id"] and item["suggest_status"] == "interview"
+    assert item["open_url"].startswith("https://mail.google.com/mail/u/0/#search/rfc822msgid")
+
+
+class FakeImap:
+    def __init__(self, msgs):
+        self.msgs = msgs
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def login(self, u, p):
+        if p != "goodpassword":
+            raise inbox.imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials")
+
+    def select(self, name, readonly=False):
+        assert readonly
+        return "OK", [b"1"]
+
+    def search(self, *_):
+        return "OK", [b" ".join(str(i + 1).encode() for i in range(len(self.msgs)))]
+
+    def fetch(self, nums, what):
+        out = []
+        for n in nums.split(b"," if isinstance(nums, bytes) else ","):
+            raw = self.msgs[int(n) - 1].as_bytes()
+            if "HEADER.FIELDS" in what:
+                raw = raw.split(b"\n\n", 1)[0] + b"\n\n"
+            out.append((f"{int(n)} (BODY[] {{{len(raw)}}}".encode(), raw))
+            out.append(b")")
+        return "OK", out
+
+
+def test_scan_and_api(client, monkeypatch):  # noqa: F811
+    msgs = [_msg(*c[:3]) for c in CASES]
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "goodpassword")
+    monkeypatch.setattr(inbox.imaplib, "IMAP4_SSL", lambda *a, **k: FakeImap(msgs))
+    monkeypatch.setattr(api.Paths, "inbox_db", api.Paths.home / "inbox.db")
+    monkeypatch.setattr(api.Paths, "apps_db", api.Paths.home / "apps.db")
+    out = inbox.run(api.Paths.inbox_db)
+    assert out["error"] is None and out["found"] == 9 and out["new"] == 9
+    assert out["days"] == 21  # first scan looks back 3 weeks
+    assert inbox.run(api.Paths.inbox_db)["new"] == 0
+
+    r = client.get("/api/inbox").json()
+    cats = [i["category"] for i in r["items"]]
+    assert r["configured"] and set(cats) == {"interview", "assessment", "offer", "recruiter",
+                                             "govt", "drive"}
+    assert client.get("/api/inbox?view=updates").json()["items"]
+    s = client.get("/api/inbox/summary").json()
+    assert s["unseen_important"] == 7  # two interview emails + one of each other kind
+    first = r["items"][0]["msgid"]
+    client.post("/api/inbox/mark", json={"msgids": [first], "done": True})
+    assert client.get("/api/inbox/summary").json()["important"] == 6
+    assert client.get("/api/inbox?view=done").json()["items"][0]["msgid"] == first
+
+
+def test_wrong_password_message(tmp_path, monkeypatch):
+    monkeypatch.setenv("GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "wrong")
+    monkeypatch.setattr(inbox.imaplib, "IMAP4_SSL", lambda *a, **k: FakeImap([]))
+    out = inbox.run(tmp_path / "inbox.db")
+    assert "App password" in out["error"]

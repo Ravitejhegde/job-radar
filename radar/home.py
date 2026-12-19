@@ -32,7 +32,7 @@ SCHEMA = 1  # bump with a migration in MIGRATIONS when the data layout changes
 KEEP = 30
 FILES = ("status.csv", "my_profile.json", "apply_kit.json", "settings.json", "meta.json",
          "drives.json")
-DBS = ("jobs.db", "govt.db", "apps.db")
+DBS = ("jobs.db", "govt.db", "apps.db", "inbox.db")
 
 
 def home() -> Path:
@@ -65,7 +65,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 def settings(base: Path) -> dict:
     return {"backup_copy_dir": "", "start_with_windows": True, "fetch_every_minutes": 60,
-            "govt_every_hours": 6, "notify": True, **_read_json(base / "settings.json")}
+            "govt_every_hours": 6, "inbox_every_minutes": 60, "notify": True, **_read_json(base / "settings.json")}
 
 
 def save_settings(base: Path, changes: dict) -> dict:

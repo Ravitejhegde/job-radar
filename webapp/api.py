@@ -88,6 +88,7 @@ class Paths:
     jobs_db: Path = HOME / "jobs.db"
     govt_db: Path = HOME / "govt.db"
     apps_db: Path = HOME / "apps.db"
+    inbox_db: Path = HOME / "inbox.db"
     status: Path = HOME / "status.csv"
     profile: Path = HOME / "my_profile.json"
     data: Path = HOME
@@ -241,6 +242,12 @@ class Task:
                      "new": int(m.group(1)) if m else None})
         if self.name == "private_fetch":
             _levels_refresh(ai_check=True)
+        if self.name == "inbox_scan":
+            for line in self.output.splitlines():
+                if line.startswith("IMPORTANT|"):
+                    _, label, company, subject = (line.split("|", 3) + ["", "", ""])[:4]
+                    BUS.publish({"type": "job_email", "label": label, "company": company,
+                                 "subject": subject})
 
     def state(self) -> dict[str, Any]:
         return {"name": self.name, "running": self.running, "started": self.started,
@@ -258,6 +265,9 @@ def _task(name: str) -> Task:
             args += ["--profile", str(Paths.profile)]
     elif name == "govt_check":
         args = ["-m", "radar.govt", "--db", str(Paths.govt_db)]
+    elif name == "inbox_scan":
+        args = ["-m", "radar.inbox", "--db", str(Paths.inbox_db), "--apps", str(Paths.apps_db),
+                "--root", str(Paths.root), "--home", str(Paths.home)]
     elif name == "drives_check":
         args = ["-m", "radar.drives", "--file", str(Paths.home / "drives.json"),
                 "--sources", str(Paths.root / "drives.yaml")]
@@ -302,7 +312,11 @@ def schedule_tick(now: datetime | None = None) -> list[str]:
     started = []
     for name, every in (("private_fetch", timedelta(minutes=int(st["fetch_every_minutes"]))),
                         ("govt_check", timedelta(hours=int(st["govt_every_hours"]))),
-                        ("drives_check", timedelta(hours=int(st["govt_every_hours"])))):
+                        ("drives_check", timedelta(hours=int(st["govt_every_hours"]))),
+                        ("inbox_scan", timedelta(minutes=int(st.get("inbox_every_minutes", 60))))):
+        if name == "inbox_scan" and not _mail_ready():
+            SCHEDULE["next_inbox_scan"] = None
+            continue
         if every.total_seconds() <= 0:
             SCHEDULE[f"next_{name}"] = None
             continue
@@ -315,6 +329,13 @@ def schedule_tick(now: datetime | None = None) -> list[str]:
             started.append(name)
             SCHEDULE[f"next_{name}"] = (now + every).isoformat(timespec="seconds")
     return started
+
+
+def _mail_ready() -> bool:
+    from radar import inbox
+
+    _env()
+    return inbox.is_configured()
 
 
 def reminders(today: date | None = None) -> list[dict[str, Any]]:
@@ -370,6 +391,7 @@ def schedule() -> dict[str, Any]:
             "govt_every_hours": st["govt_every_hours"],
             "last_private_fetch": m.get("last_private_fetch"),
             "last_govt_check": m.get("last_govt_check"),
+            "last_inbox_scan": m.get("last_inbox_scan"),
             "running": [n for n, t in TASKS.items() if t.running]}
 
 
@@ -1377,6 +1399,103 @@ def application_email_scan(days: int = 14) -> dict[str, Any]:
     return gmail_replies(rows, max(1, min(days, 60)))
 
 
+# ---------------------------------------------------------------- job emails (inbox)
+
+
+@app.get("/api/inbox")
+def inbox_list(view: str = "important", q: str = "", days: int = 30) -> dict[str, Any]:
+    """Important job emails found in your mailbox: shortlisted, interviews, tests, offers,
+    recruiter messages, government updates and new openings. Read-only, all on this PC."""
+    from radar import inbox
+
+    _env()
+    con = inbox.connect(Paths.inbox_db)
+    try:
+        items = inbox.listing(con, view, max(1, min(days, 365)), q.strip())
+        c = inbox.counts(con, max(1, min(days, 365)))
+    finally:
+        con.close()
+    user, _, host, _ = inbox.mail_settings()
+    t = TASKS.get("inbox_scan")
+    return {"configured": inbox.is_configured(), "address": user, "host": host,
+            "items": items, "counts": c, "running": bool(t and t.running),
+            "categories": {k: v[0] for k, v in inbox.CATEGORIES.items()}}
+
+
+@app.get("/api/inbox/summary")
+def inbox_summary() -> dict[str, Any]:
+    """Small numbers for the sidebar badge and the Today banner."""
+    from radar import inbox
+
+    if not Paths.inbox_db.exists():
+        return {"important": 0, "unseen_important": 0, "top": []}
+    con = inbox.connect(Paths.inbox_db)
+    try:
+        c = inbox.counts(con, 14)
+        top = inbox.listing(con, "important", 14)[:3]
+    finally:
+        con.close()
+    return {"important": c["important"], "unseen_important": c["unseen_important"],
+            "top": [{k: r[k] for k in ("label", "company", "subject", "received", "category")}
+                    for r in top]}
+
+
+class InboxMark(BaseModel):
+    msgids: list[str]
+    seen: bool | None = None
+    done: bool | None = None
+
+
+@app.post("/api/inbox/mark")
+def inbox_mark(body: InboxMark) -> dict[str, Any]:
+    from radar import inbox
+
+    con = inbox.connect(Paths.inbox_db)
+    try:
+        for mid in body.msgids[:500]:
+            if body.seen is not None:
+                con.execute("UPDATE emails SET seen = ? WHERE msgid = ?", (int(body.seen), mid))
+            if body.done is not None:
+                con.execute("UPDATE emails SET done = ?, seen = 1 WHERE msgid = ?",
+                            (int(body.done), mid))
+        con.commit()
+    finally:
+        con.close()
+    BUS.publish({"type": "inbox_changed"})
+    return {"ok": True}
+
+
+class InboxApply(BaseModel):
+    msgid: str
+
+
+@app.post("/api/inbox/update-application")
+def inbox_update_application(body: InboxApply) -> dict[str, Any]:
+    """Move the matching application to what this email says (interview, test, offer...)."""
+    from radar import inbox
+
+    con = inbox.connect(Paths.inbox_db)
+    try:
+        r = con.execute("SELECT * FROM emails WHERE msgid = ?", (body.msgid,)).fetchone()
+        if r is None:
+            raise HTTPException(404, "email not found")
+        row = inbox.row_out(r)
+        status = inbox.APP_STATUS.get(row["category"])
+        if not (status and row.get("app_id")):
+            raise HTTPException(400, "This email is not linked to one of your applications.")
+        with _apps() as acon:
+            app_row = apps_mod.get(acon, row["app_id"])
+            saved = apps_mod.record(acon, app_row["url"], status,
+                                    f"From an email: {row['subject']}"[:250])
+        con.execute("UPDATE emails SET app_status = ? WHERE msgid = ?", (status, body.msgid))
+        con.commit()
+    finally:
+        con.close()
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True, "status": status, "label": apps_mod.LABELS.get(status, status),
+            "app_id": saved["id"]}
+
+
 @app.get("/api/applications/{app_id}/followup")
 def application_followup(app_id: int, kind: str = "followup") -> dict[str, Any]:
     """A follow-up or referral message for you to copy and send yourself."""
@@ -1783,6 +1902,7 @@ class SettingsIn(BaseModel):
     start_with_windows: bool | None = None
     fetch_every_minutes: int | None = None
     govt_every_hours: int | None = None
+    inbox_every_minutes: int | None = None
     notify: bool | None = None
 
 
@@ -1791,6 +1911,8 @@ def save_settings(body: SettingsIn) -> dict[str, Any]:
     changes = {k: v for k, v in body.model_dump().items() if v is not None}
     if changes.get("fetch_every_minutes"):
         changes["fetch_every_minutes"] = max(15, changes["fetch_every_minutes"])  # be polite
+    if changes.get("inbox_every_minutes"):
+        changes["inbox_every_minutes"] = max(15, changes["inbox_every_minutes"])
     if changes.get("backup_copy_dir") and not Path(changes["backup_copy_dir"]).is_dir():
         raise HTTPException(400, "That folder does not exist on this PC.")
     return home_mod.settings(Paths.home) | home_mod.save_settings(Paths.home, changes)
