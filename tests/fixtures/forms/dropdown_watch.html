@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply</title>
+<style>
+  .ctl{display:inline-block;min-width:200px;padding:6px;border:1px solid #888;cursor:pointer}
+  .panel{position:absolute;background:#fff;border:1px solid #888;padding:4px}
+  .panel li{padding:4px;cursor:pointer}
+</style></head>
+<body>
+<form>
+  <p><label for="fn">First name</label> <input id="fn" name="first_name" required></p>
+  <p><label for="city">Current city</label> <input id="city" name="city"></p>
+  <p><span id="shift-l">Preferred shift</span>
+    <div class="ctl" id="shift" role="combobox" aria-haspopup="listbox" aria-labelledby="shift-l" aria-required="true" tabindex="0">Select</div></p>
+  <div id="more"></div>
+</form>
+<script>
+  // A custom dropdown like Darwinbox / react-select: the search box and options are drawn
+  // in a panel only while it is open; Escape or a click outside closes it.
+  const ctl = document.getElementById('shift')
+  let panel = null
+  const close = () => { if (panel) { panel.remove(); panel = null } }
+  ctl.addEventListener('mousedown', (e) => {
+    e.stopPropagation()
+    if (panel) return
+    panel = document.createElement('div')
+    panel.className = 'panel'
+    panel.innerHTML = '<input placeholder="Search"><ul role="listbox"><li role="option">Day</li><li role="option">Night</li></ul>'
+    panel.addEventListener('mousedown', (ev) => {
+      ev.stopPropagation()
+      const li = ev.target.closest('[role=option]')
+      if (li) { ctl.textContent = li.textContent; close() }
+    })
+    const r = ctl.getBoundingClientRect()
+    panel.style.left = r.left + 'px'; panel.style.top = (r.bottom + window.scrollY) + 'px'
+    document.body.appendChild(panel)
+    panel.querySelector('input').focus()
+  })
+  document.addEventListener('mousedown', close)
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+  window.addStep = () => {
+    document.getElementById('more').innerHTML = '<p><label for="ln">Last name</label> <input id="ln" name="last_name"></p>'
+  }
+</script>
+</body></html>

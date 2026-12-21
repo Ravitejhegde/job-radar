@@ -18,6 +18,16 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.7.1 (Job Radar v6.24): fills once, then the form is yours
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+- Autofill fills each field once. After that you can change any field by hand: a field you type
+  in, clear, or pick in stays as you left it. Only the popup's "Overwrite" box fills it again.
+- A dropdown you open stays open until you pick. Before, the page watcher re-ran the fill every
+  time the page changed, so it closed the list and put its own answer back.
+- The next step of a multi-page form still fills by itself, about 2 seconds after you stop typing.
+
 ## New in 1.7.0 (Job Radar v6.23): saves jobs you apply to on any site
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

@@ -24,7 +24,7 @@ function badge(tabId, text, color) {
   chrome.action.setBadgeText({ text, tabId })
 }
 
-async function fillTab(tabId, { company, title, resumeId, watch }) {
+async function fillTab(tabId, { company, title, resumeId, watch, auto }) {
   let info = { company: '', title: '', text: '' }
   try { info = await readPage(tabId) } catch (e) { /* page not readable */ }
   company = company || info.company
@@ -33,7 +33,7 @@ async function fillTab(tabId, { company, title, resumeId, watch }) {
     const s = await api('/api/resumes/suggest', { company, text: info.text }).catch(() => ({}))
     resumeId = s.resume?.id
   }
-  const res = await autofill(tabId, { resumeId, company, title, overwrite: false, watch })
+  const res = await autofill(tabId, { resumeId, company, title, overwrite: false, watch, auto })
   badge(tabId, String(res.filled.length), '#1f8a4c')
   return res
 }
@@ -59,7 +59,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change, tab) => {
   guard(tabId, submitted).catch(() => {})
   if (submitted) return // the page after Submit: only watch for "thank you"
   // give single-page apps a moment to draw the form
-  const go = () => fillTab(tabId, { company: it.company, title: it.title, resumeId: it.resume_id, watch: true })
+  const go = () => fillTab(tabId, { company: it.company, title: it.title, resumeId: it.resume_id, watch: true, auto: true })
   setTimeout(async () => {
     try {
       const res = await go()

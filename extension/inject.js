@@ -269,6 +269,37 @@ export async function fillPage(data, opts) {
     }
     return ''
   }
+  // Fill once, then the field is yours: a field you type in, clear or pick in is never filled
+  // again (only "Overwrite" in the popup does that), and later runs leave the page alone while
+  // you are using it, so a dropdown you opened stays open.
+  const OPEN_LIST = '[role=listbox] [role=option], .ng-dropdown-panel .ng-option, .select2-results__option, [class*="select__option"], [class*="menu"] [class*="-option"], mat-option, .mat-option'
+  const listOpen = () => [...document.querySelectorAll(OPEN_LIST)].some((o) => { const r = o.getBoundingClientRect(); return r.width > 0 && r.height > 0 })
+  const touchKey = (el) => fieldId(el) || describe(el).q
+  const mine = (el) => !!el && (el.dataset.jrMine === '1' || (window.__jrTouched && window.__jrTouched.has(touchKey(el))))
+  if (!window.__jrUserHooks) {
+    window.__jrUserHooks = true
+    window.__jrTouched = new Set()
+    window.__jrUserAt = 0
+    const own = (e) => {
+      if (!e.isTrusted || window.__jrFilling) return
+      window.__jrUserAt = Date.now()
+      const t = e.target
+      if (e.type !== 'mousedown' && e.type !== 'keydown' && t?.matches?.('input,select,textarea') && !['submit', 'button', 'reset', 'image'].includes((t.type || '').toLowerCase())) {
+        const ctl = t.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root')
+        if (!ctl) {
+          t.dataset.jrMine = '1'
+          const k = touchKey(t)
+          if (k) window.__jrTouched.add(k)
+          if (t.type === 'radio' && t.name) document.querySelectorAll(`input[type=radio][name="${CSS.escape(t.name)}"]`).forEach((r) => { r.dataset.jrMine = '1' })
+        }
+      }
+      if (e.type === 'mousedown') {
+        const c = t?.closest?.('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [role=combobox], [aria-haspopup=listbox], [data-automation-id="selectWidget"]')
+        if (c) { c.dataset.jrMine = '1'; const outer = c.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root'); if (outer) outer.dataset.jrMine = '1' }
+      }
+    }
+    for (const t of ['input', 'change', 'mousedown', 'keydown']) document.addEventListener(t, own, true)
+  }
   // Watch mode (opened from Job Radar): fill the next steps of multi-page forms too, and learn
   // the answers you type yourself. Runs once per page; stops after 45 minutes.
   if (opts.watch && !window.__jrWatching) {
@@ -277,22 +308,28 @@ export async function fillPage(data, opts) {
     let timer = null
     let busy = false
     const self = fillPage
-    const obs = new MutationObserver(() => {
-      if (busy || Date.now() - started > 45 * 60 * 1000) { if (!busy) obs.disconnect(); return }
+    const later = () => {
       clearTimeout(timer)
-      timer = setTimeout(() => {
-        if (window.__jrFilling) return // the first fill is still running
-        const empty = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
-          .filter((el) => !el.dataset.jrSeen)
-        if (!empty.length) return
-        busy = true
-        self(data, { ...opts, watch: false, resume: result.resume ? null : opts.resume }).then((again) => {
+      timer = setTimeout(run, 900)
+    }
+    const run = () => {
+      if (window.__jrFilling) return // the first fill is still running
+      // you are typing or have a dropdown open: wait until you are done
+      if (Date.now() - (window.__jrUserAt || 0) < 2000 || listOpen()) { later(); return }
+      const fresh = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
+        .filter((el) => !el.dataset.jrSeen)
+      if (!fresh.length) return
+      busy = true
+      self(data, { ...opts, watch: false, auto: true, overwrite: false, resume: result.resume ? null : opts.resume }).then((again) => {
           if (again.filled.length || again.resume) {
             try { chrome.runtime.sendMessage({ type: 'jr-filled', n: again.filled.length }) } catch (e) {}
           }
-          if (again.resume) result.resume = again.resume
-        }).catch(() => {}).finally(() => { busy = false })
-      }, 900)
+        if (again.resume) result.resume = again.resume
+      }).catch(() => {}).finally(() => { busy = false })
+    }
+    const obs = new MutationObserver(() => {
+      if (busy || Date.now() - started > 45 * 60 * 1000) { if (!busy) obs.disconnect(); return }
+      later()
     })
     obs.observe(document.body, { childList: true, subtree: true })
     const pending = new Map()
@@ -352,9 +389,12 @@ export async function fillPage(data, opts) {
   try {
   const fields = [...document.querySelectorAll('input, textarea, select')].filter(visible)
   const doneGroups = new Set()
+  // a later run (next step of the form, page change) only looks at fields it has not seen yet
+  const skip = (el) => !opts.overwrite && ((opts.auto && el.dataset.jrSeen) || mine(el))
   for (const el of fields) {
     const type = (el.type || '').toLowerCase()
     if (['submit', 'button', 'reset', 'image', 'password', 'search'].includes(type)) continue
+    if (type !== 'radio' && type !== 'checkbox' && skip(el)) continue
     if (type === 'file') {
       const d = describe(el)
       const isResume = /resume|\bcv\b|curriculum/.test(`${d.q} ${d.attrs}`) && !/cover/.test(`${d.q} ${d.attrs}`)
@@ -382,6 +422,7 @@ export async function fillPage(data, opts) {
       if (gname && doneGroups.has(gname)) continue
       if (gname) doneGroups.add(gname)
       const group = gname ? fields.filter((f) => f.type === type && f.name === el.name) : [el]
+      if (group.some(skip)) continue
       const d = describe(el)
       // a lone checkbox is its own question ("I agree to…", "I am willing to relocate")
       if (group.length === 1 && ownLabel(el)) d.q = ownLabel(el)
@@ -469,12 +510,20 @@ export async function fillPage(data, opts) {
     const outer = el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root') || el
     if (seenCtrl.has(outer) || [...seenCtrl].some((c) => c.contains(outer) || outer.contains(c))) continue
     if (!shown(outer)) continue
+    // the search box inside an open dropdown list is part of that list, not a question
+    if (el.tagName === 'INPUT' && !el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root')) {
+      let box = el.parentElement, inList = false
+      for (let i = 0; i < 3 && box && box !== document.body; i++, box = box.parentElement) if (box.querySelector(OPTION)) { inList = true; break }
+      if (inList) continue
+    }
     seenCtrl.add(outer)
     controls.push(outer)
   }
   for (const ctrl of controls) {
     if (filledText(ctrl)) continue
     const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
+    if (!opts.overwrite && (ctrl.dataset.jrMine === '1' || (inp && mine(inp)) || (opts.auto && (ctrl.dataset.jrSeen || inp?.dataset.jrSeen)))) continue
+    if (opts.auto && listOpen()) break // a list is open (yours): leave it alone
     const d = describe(inp || ctrl)
     const q = ctrlQuestion(ctrl, inp)
     const key = keyFor(q, d.attrs)
@@ -488,7 +537,10 @@ export async function fillPage(data, opts) {
     press(inp || ctrl)
     if (inp) inp.focus()
     await sleep(350)
-    const typeIn = (document.activeElement && document.activeElement.tagName === 'INPUT' && !document.activeElement.readOnly) ? document.activeElement : (inp && !inp.readOnly ? inp : null)
+    // type only into this dropdown's own search box, never into another field of the form
+    const act = document.activeElement
+    const actOk = act && act.tagName === 'INPUT' && !act.readOnly && (act === inp || ctrl.contains(act) || !fields.includes(act))
+    const typeIn = actOk ? act : (inp && !inp.readOnly ? inp : null)
     const typed = String(want).split(/\s+/)[0].slice(0, 20)
     const setText = (t) => {
       if (!typeIn) return
@@ -529,6 +581,7 @@ export async function fillPage(data, opts) {
     }
     void before
   }
+  for (const c of controls) c.dataset.jrSeen = '1'
   } finally { window.__jrFilling = false }
   for (const el of document.querySelectorAll('input, textarea, select')) el.dataset.jrSeen = '1'
   return result
