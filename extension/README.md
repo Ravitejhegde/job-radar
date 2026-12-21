@@ -18,6 +18,16 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.7.2 (Job Radar v6.25): Address box no longer fills up with your name
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+- Some sites (Workable, e.g. careers.apna.co) keep hidden city/postcode/country boxes behind the
+  Address box. Autofill used to type into them, the site copied that text into the Address, and
+  the Address became "Karwar, India, Ravitej, Ravitej, ...". Hidden boxes are now left alone.
+- A box without its own label no longer borrows the label of the box next to it ("First name").
+- A box the site keeps redrawing is filled at most twice, so nothing can grow in a loop.
+
 ## New in 1.7.1 (Job Radar v6.24): fills once, then the form is yours
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

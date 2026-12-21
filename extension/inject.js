@@ -44,6 +44,11 @@ export async function fillPage(data, opts) {
     const r = el.getBoundingClientRect()
     const st = getComputedStyle(el)
     if (el.type === 'radio' || el.type === 'checkbox' || el.type === 'file') return st.display !== 'none'
+    // A box the site hides from people (aria-hidden, or out of the Tab order with no label of
+    // its own) is the site's own bookkeeping, e.g. Workable's city/postcode/country behind the
+    // Address box: typing there makes the site add that text to the field you can see.
+    if (el.closest('[aria-hidden="true"]')) return false
+    if (el.getAttribute('tabindex') === '-1' && !ownLabel(el) && !el.getAttribute('placeholder')) return false
     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'
   }
   const textOf = (el) => (el ? (el.innerText || el.textContent || '') : '')
@@ -69,6 +74,8 @@ export async function fillPage(data, opts) {
     let node = el.parentElement
     for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
       const inputs = node.querySelectorAll('input,select,textarea')
+      // text around another labelled box belongs to that box ("First name"), not to this one
+      if ([...inputs].some((x) => x !== el && x.type !== 'radio' && x.type !== 'checkbox' && x.type !== 'hidden' && ownLabel(x))) break
       const all = norm(textOf(node))
       if (all && all.length < 400) {
         let q = all
@@ -390,7 +397,12 @@ export async function fillPage(data, opts) {
   const fields = [...document.querySelectorAll('input, textarea, select')].filter(visible)
   const doneGroups = new Set()
   // a later run (next step of the form, page change) only looks at fields it has not seen yet
-  const skip = (el) => !opts.overwrite && ((opts.auto && el.dataset.jrSeen) || mine(el))
+  // a site that redraws its form makes new boxes; one filled twice already is not filled again,
+  // so a site that copies what we type into another box can never grow it in a loop
+  const fillCount = window.__jrFillCount = window.__jrFillCount || new Map()
+  const tooOften = (el) => (fillCount.get(touchKey(el)) || 0) >= 2
+  const counted = (el) => { const k = touchKey(el); if (k) fillCount.set(k, (fillCount.get(k) || 0) + 1) }
+  const skip = (el) => !opts.overwrite && ((opts.auto && el.dataset.jrSeen) || mine(el) || (opts.auto && tooOften(el)))
   for (const el of fields) {
     const type = (el.type || '').toLowerCase()
     if (['submit', 'button', 'reset', 'image', 'password', 'search'].includes(type)) continue
@@ -478,6 +490,7 @@ export async function fillPage(data, opts) {
     const v = fmtFor(el, key, want)
     if (!v) continue
     setValue(el, v)
+    counted(el)
     mark(el, '#1f8a4c', d.q.slice(0, 80))
     result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
   }

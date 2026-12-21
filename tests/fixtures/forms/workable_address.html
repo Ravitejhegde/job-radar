@@ -1,0 +1,37 @@
+<!doctype html>
+<html><body>
+<!-- Like Workable (careers.apna.co): the Address box keeps hidden city/postcode/country boxes
+     next to it, out of the Tab order, and rebuilds the address from them on every change. -->
+<section id="personal">
+  <h3>Personal information</h3>
+  <div><label for="firstname">First name</label><input id="firstname" name="firstname" type="text"></div>
+  <div><label for="lastname">Last name</label><input id="lastname" name="lastname" type="text"></div>
+  <div><label for="address">Address (Optional)</label>
+    <input id="address" name="address" type="text" value="Karwar, India">
+    <div id="hidden-box"></div>
+  </div>
+</section>
+<script>
+  let n = 0
+  function drawHidden() {
+    const box = document.getElementById('hidden-box')
+    box.innerHTML = ''
+    for (const id of ['city', 'postcode', 'country']) {
+      const wrap = document.createElement('div')
+      const i = document.createElement('input')
+      i.id = id; i.name = id; i.type = 'text'; i.tabIndex = -1
+      i.setAttribute('aria-hidden', 'true')
+      i.style.width = '42px'; i.style.height = '41px'
+      i.addEventListener('input', () => {
+        const a = document.getElementById('address')
+        if (i.value) a.value = a.value + ', ' + i.value
+        n++
+        setTimeout(drawHidden, 50) // the site redraws: new, empty boxes
+      })
+      wrap.appendChild(i)
+      box.appendChild(wrap)
+    }
+  }
+  drawHidden()
+</script>
+</body></html>
