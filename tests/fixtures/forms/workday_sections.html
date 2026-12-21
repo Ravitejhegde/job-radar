@@ -1,0 +1,33 @@
+<!doctype html>
+<html><body>
+<!-- Like Workday "My Experience": "Add" puts a block into the form (no Save of its own). -->
+<form onsubmit="return false">
+  <div data-automation-id="workExperienceSection">
+    <h3>Work Experience</h3>
+    <div class="blocks"></div>
+    <button type="button" data-automation-id="Add" aria-label="Add Work Experience">Add</button>
+  </div>
+  <div data-automation-id="websiteSection">
+    <h3>Websites</h3>
+    <button type="button" aria-label="Add Websites">Add</button>
+  </div>
+  <div><label for="start">Earliest start date</label><input id="start" name="start"></div>
+</form>
+<script>
+  let n = 0
+  document.querySelector('[aria-label="Add Work Experience"]').addEventListener('click', () => {
+    n++
+    const b = document.createElement('div')
+    b.className = 'block'
+    b.innerHTML = `<h4>Work Experience ${n}</h4>
+      <div><label for="jt${n}">Job Title*</label><input id="jt${n}" name="jobTitle" required></div>
+      <div><label for="co${n}">Company*</label><input id="co${n}" name="companyName" required></div>
+      <div><label><input type="checkbox" name="currentlyWorkHere"> I currently work here</label></div>
+      <div><label for="fr${n}">From*</label><input id="fr${n}" type="month" name="startDate"></div>
+      <div><label for="to${n}">To</label><input id="to${n}" type="month" name="endDate"></div>
+      <div><label for="rd${n}">Role Description</label><textarea id="rd${n}" name="roleDescription"></textarea></div>`
+    document.querySelector('.blocks').appendChild(b)
+  })
+  document.querySelector('[aria-label="Add Websites"]').addEventListener('click', () => { window.websiteAdded = true })
+</script>
+</body></html>

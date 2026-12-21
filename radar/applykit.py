@@ -66,6 +66,14 @@ APPLY_QUESTIONS: tuple[Question, ...] = (
     Question("ug_college", "UG college", section=S_EDU),
     Question("ug_year", "UG graduation year", section=S_EDU),
     Question("ug_score", "UG percentage or CGPA", section=S_EDU),
+    Question("ug_specialization", "UG specialisation / field of study", section=S_EDU,
+             help="e.g. Computer Science. Used in a form's Education section."),
+    Question("pg_start", "PG start month (MM/YYYY)", section=S_EDU,
+             help="For a form's Education section. Empty = guessed from the graduation year "
+                  "(outlined blue on the form so you check it)."),
+    Question("pg_end", "PG end month (MM/YYYY)", section=S_EDU),
+    Question("ug_start", "UG start month (MM/YYYY)", section=S_EDU),
+    Question("ug_end", "UG end month (MM/YYYY)", section=S_EDU),
     Question("twelfth_score", "12th / PUC percentage", section=S_EDU),
     Question("twelfth_year", "12th / PUC year", section=S_EDU),
     Question("tenth_score", "10th / SSLC percentage", section=S_EDU),
@@ -80,6 +88,10 @@ APPLY_QUESTIONS: tuple[Question, ...] = (
     Question("expected_ctc", "Expected CTC (lakh per year)", section=S_WORK),
     Question("notice_period", "Notice period", section=S_WORK, help="e.g. Immediate, 30 days"),
     Question("start_date", "Earliest start date", section=S_WORK),
+    Question("work_entries", "Internships and jobs for a form's Experience section",
+             "textarea", section=S_WORK,
+             help="One per line: Title | Company | Start MM/YYYY | End MM/YYYY or Present | "
+                  "What you did. Leave empty if none (then your profile's internships are used)."),
     Question("skills_line", "Skills (one line for forms)", "textarea", section=S_WORK),
     Question("summary", "Short professional summary (2-3 lines)", "textarea", section=S_WORK),
     Question("relocate", "Willing to relocate?", "select", ("Yes", "No"), section=S_PREF),
@@ -346,6 +358,111 @@ def values(kit: ApplyKit, profile: CareerProfile | None) -> dict[str, str]:
         out["highest_qualification"] = out["pg_degree"]
     out["phone_full"] = f"{out.get('phone_code', '+91')} {out.get('phone', '')}".strip()
     return out
+
+
+# ---------------------------------------------------------------- Education / Experience entries
+
+# Kit answers used only for a form's Education / Experience sections ("+ Add"), never matched
+# to single questions (a form's "Start date" is when you can join, not when your MCA began).
+ENTRY_ONLY = frozenset({"pg_start", "pg_end", "ug_start", "ug_end", "ug_specialization",
+                        "work_entries"})
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_COURSE_YEARS = (
+    (r"\b(m\.?\s?c\.?\s?a|m\.?\s?b\.?\s?a|m\.?\s?sc|m\.?\s?tech|m\.?\s?e|m\.?\s?com|"
+     r"m\.?\s?a|pgdm|master)", 2),
+    (r"\b(b\.?\s?e|b\.?\s?tech|bachelor of (engineering|technology))\b", 4),
+    (r"\b(b\.?\s?c\.?\s?a|b\.?\s?sc|b\.?\s?com|b\.?\s?b\.?\s?a|b\.?\s?a|bachelor)", 3),
+)
+_FIELDS = (
+    (r"\b(m\.?\s?c\.?\s?a|b\.?\s?c\.?\s?a)\b|computer application", "Computer Applications"),
+    (r"\b(m\.?\s?b\.?\s?a|b\.?\s?b\.?\s?a)\b|business admin", "Business Administration"),
+    (r"comput|\bcse?\b", "Computer Science"),
+    (r"\bb\.?\s?com|\bm\.?\s?com|commerce", "Commerce"),
+)
+
+
+def month_of(text: object) -> str:
+    """'08/2023', '8-2023', '2023-08', 'Aug 2023', 'August, 2023' -> '2023-08'; '2023' -> '2023';
+    'Present' / 'current' / 'till date' -> 'present'; anything else -> ''."""
+    t = str(text or "").strip().lower()
+    if not t:
+        return ""
+    if re.fullmatch(r"(present|current(ly)?|now|ongoing|till date|to date|pursuing)", t):
+        return "present"
+    m = re.fullmatch(r"(\d{1,2})\s*[/.-]\s*(\d{4})", t)
+    if m and 1 <= int(m[1]) <= 12:
+        return f"{m[2]}-{int(m[1]):02d}"
+    m = re.fullmatch(r"(\d{4})\s*[/.-]\s*(\d{1,2})", t)
+    if m and 1 <= int(m[2]) <= 12:
+        return f"{m[1]}-{int(m[2]):02d}"
+    m = re.fullmatch(r"([a-z]{3,9})\.?,?\s*(\d{4})", t)
+    if m and m[1][:3] in _MONTHS:
+        return f"{m[2]}-{_MONTHS.index(m[1][:3]) + 1:02d}"
+    m = re.fullmatch(r"(\d{4})", t)
+    return m[1] if m else ""
+
+
+def _course_years(degree: str) -> int:
+    d = degree.lower()
+    return next((n for pat, n in _COURSE_YEARS if re.search(pat, d)), 0)
+
+
+def _education(v: dict[str, str], level: str) -> dict[str, object] | None:
+    school = v.get(f"{level}_college", "").strip()
+    if level == "pg" and not school:
+        school = v.get("pg_university", "").strip()
+    degree = v.get(f"{level}_degree", "").strip()
+    if not school:  # every form's Education section asks the school first
+        return None
+    field = v.get(f"{level}_specialization", "").strip()
+    if not field:
+        field = next((f for pat, f in _FIELDS if re.search(pat, degree.lower())), "")
+    start, end = month_of(v.get(f"{level}_start")), month_of(v.get(f"{level}_end"))
+    end = "" if end == "present" else end
+    guess: list[str] = []
+    year = month_of(v.get(f"{level}_year"))[:4]
+    if not end and year:
+        end, guess = f"{year}-06", guess + ["end"]  # exams end around June in India
+    years = _course_years(degree)
+    if not start and end and years:
+        start, guess = f"{int(end[:4]) - years}-08", guess + ["start"]  # classes start ~August
+    return {"school": school, "degree": degree, "field": field,
+            "score": v.get(f"{level}_score", "").strip(), "start": start, "end": end,
+            "year": (end or year)[:4], "guess": guess}
+
+
+def _experience(v: dict[str, str], profile: CareerProfile | None) -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
+    for line in str(v.get("work_entries") or "").splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if not any(parts):
+            continue
+        title, company, start, end, summary = (parts + [""] * 5)[:5]
+        if len(parts) > 5:
+            summary = " | ".join(parts[4:])
+        end_m = month_of(end)
+        out.append({"title": title, "company": company, "start": month_of(start),
+                    "end": "" if end_m == "present" else end_m, "current": end_m == "present",
+                    "summary": summary, "guess": []})
+    if out:
+        return [e for e in out if e["title"]]
+    if profile:
+        for w in profile.career.experience:
+            if w.role:
+                out.append({"title": w.role, "company": w.company, "start": "", "end": "",
+                            "current": False, "summary": w.summary, "guess": []})
+    if not out and v.get("current_title") and float(re.sub(r"[^\d.]", "", v.get(
+            "total_exp", "") or "0") or 0) > 0:
+        out.append({"title": v["current_title"], "company": v.get("current_company", ""),
+                    "start": "", "end": "", "current": True, "summary": "", "guess": []})
+    return out
+
+
+def entries(v: dict[str, str], profile: CareerProfile | None) -> dict[str, list[dict[str, object]]]:
+    """What a form's Education and Experience sections get, one block per item, newest first."""
+    edu = [e for e in (_education(v, "pg"), _education(v, "ug")) if e]
+    return {"education": edu, "experience": _experience(v, profile)}
 
 
 # ---------------------------------------------------------------- resumes

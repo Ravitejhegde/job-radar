@@ -18,6 +18,23 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.8.0 (Job Radar v6.26): Education and Experience "+ Add"
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+- On forms with Education / Experience sections and an "+ Add" button (Workable sites such as
+  careers.apna.co, Workday, SmartRecruiters...), autofill presses "+ Add" once per item, fills
+  the block and presses the block's own Update / Save. It never presses Submit or Delete.
+- Education: your PG and UG from the Apply kit (college, degree, field of study, start and end
+  month). If you leave "PG start month" / "PG end month" empty, the months are guessed from your
+  graduation year (August to June) and outlined blue so you check them. Month calendars that
+  do not accept typing (Workable) are picked by clicking the year and month.
+- Experience: Apply kit "Internships and jobs" (one per line:
+  `Title | Company | Start MM/YYYY | End MM/YYYY or Present | What you did`), else the
+  internships in My profile. A fresher with none gets no Experience block.
+- An item the section already shows is never added again, and a block you add yourself later
+  is left for you. A block's "Start date" is never filled with your "earliest start date".
+
 ## New in 1.7.2 (Job Radar v6.25): Address box no longer fills up with your name
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

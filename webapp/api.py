@@ -1012,11 +1012,16 @@ def fill_data() -> dict[str, Any]:
     """Everything the extension needs to fill a form."""
     _env()
     k = kit_mod.load_kit(Paths.data)
-    return {"values": kit_mod.values(k, load_profile(Paths.profile)),
+    profile = load_profile(Paths.profile)
+    vals = kit_mod.values(k, profile)
+    return {"values": vals,
             "rules": kit_mod.RULES, "never": kit_mod.NEVER,
             "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured(),
             # kit questions' own wording, for matching forms that word a question differently
-            "labels": [{"key": q.id, "label": q.label} for q in kit_mod.APPLY_QUESTIONS]}
+            "labels": [{"key": q.id, "label": q.label} for q in kit_mod.APPLY_QUESTIONS
+                       if q.id not in kit_mod.ENTRY_ONLY],
+            # blocks for a form's Education / Experience sections (pressing their "+ Add")
+            "entries": kit_mod.entries(vals, profile)}
 
 
 # ---- Apply from the app: the extension fills the page you open from Job Radar

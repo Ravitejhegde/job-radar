@@ -1,0 +1,134 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  .react-datepicker { border: 1px solid #888; padding: 4px; background: #fff; }
+  .react-datepicker__month-text { display: inline-block; width: 40px; cursor: pointer; }
+</style></head><body>
+<!-- Like Workable (careers.apna.co): Education / Experience have "+ Add"; the block opens under
+     the heading with Update / Cancel; Start / End date are month calendars that ignore typing. -->
+<form id="f" onsubmit="window.submitted = true; return false">
+  <div><label id="firstname_label" for="firstname">* First name</label>
+    <input id="firstname" name="firstname" required aria-labelledby="firstname_label"></div>
+  <div data-ui="section-fields">
+    <div data-ui="education" class="sec">
+      <div class="head"><p id="education_label">Education <small>(Optional)</small></p>
+        <button type="button" data-ui="add-section" aria-label="Add Education">+ Add</button></div>
+      <ul class="items"></ul>
+    </div>
+    <div data-ui="experience" class="sec">
+      <div class="head"><p id="experience_label">Experience <small>(Optional)</small></p>
+        <button type="button" data-ui="add-section" aria-label="Add Experience">+ Add</button></div>
+      <ul class="items"></ul>
+    </div>
+  </div>
+  <div><label id="summary_label">Summary (Optional)</label>
+    <textarea id="summary" name="summary" aria-labelledby="summary_label"></textarea></div>
+  <button type="submit" data-ui="apply-button">Submit application</button>
+</form>
+<script>
+  const FIELDS = {
+    education: [['school', '* School', 'text', true], ['field_of_study', 'Field of study (Optional)', 'text'],
+                ['degree', 'Degree (Optional)', 'text'], ['start_date', 'Start date (Optional)', 'date'],
+                ['end_date', 'End date (Optional)', 'date']],
+    experience: [['title', '* Title', 'text', true], ['company', 'Company (Optional)', 'text'],
+                 ['industry', 'Industry (Optional)', 'text'], ['summary', 'Summary (Optional)', 'textarea'],
+                 ['start_date', 'Start date (Optional)', 'date'], ['end_date', 'End date (Optional)', 'date'],
+                 ['current', 'I currently work here', 'current']],
+  }
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  window.saves = 0
+  // a month calendar like react-datepicker: typing is ignored, clicking a month sets MM/YYYY
+  function datePicker(input) {
+    let state = ''
+    let pop = null
+    input.addEventListener('input', () => { input.value = state }) // controlled: rejects typing
+    const close = () => { if (pop) { pop.remove(); pop = null } }
+    const open = () => {
+      if (pop) return
+      let year = 2026
+      pop = document.createElement('div')
+      pop.className = 'react-datepicker'
+      pop.setAttribute('role', 'dialog')
+      const draw = () => {
+        pop.innerHTML = ''
+        const prev = document.createElement('button'); prev.type = 'button'
+        prev.className = 'react-datepicker__navigation react-datepicker__navigation--previous'
+        prev.setAttribute('aria-label', 'Previous Year'); prev.textContent = 'Previous Year'
+        prev.addEventListener('click', () => { year--; draw() })
+        const next = document.createElement('button'); next.type = 'button'
+        next.className = 'react-datepicker__navigation react-datepicker__navigation--next'
+        next.setAttribute('aria-label', 'Next Year'); next.textContent = 'Next Year'
+        next.addEventListener('click', () => { year++; draw() })
+        const head = document.createElement('div'); head.className = 'react-datepicker-year-header'
+        head.textContent = String(year)
+        const months = document.createElement('div'); months.setAttribute('role', 'listbox')
+        MON.forEach((m, i) => {
+          const o = document.createElement('div'); o.setAttribute('role', 'option')
+          o.className = 'react-datepicker__month-text'; o.textContent = m
+          o.addEventListener('click', () => {
+            state = String(i + 1).padStart(2, '0') + '/' + year
+            input.value = state
+            close()
+          })
+          months.appendChild(o)
+        })
+        pop.append(prev, head, next, months)
+      }
+      draw()
+      input.closest('.dp').appendChild(pop)
+    }
+    input.addEventListener('focus', open)
+    input.addEventListener('click', open)
+  }
+  for (const sec of document.querySelectorAll('.sec')) {
+    const kind = sec.dataset.ui
+    const add = sec.querySelector('[data-ui=add-section]')
+    add.addEventListener('click', () => {
+      add.disabled = true
+      add.setAttribute('aria-disabled', 'true')
+      const ed = document.createElement('div')
+      ed.className = 'editor'
+      for (const [id, label, type, req] of FIELDS[kind]) {
+        const row = document.createElement('div')
+        if (type === 'current') {
+          row.innerHTML = `<div role="checkbox" aria-checked="false" id="current" tabindex="0"
+            aria-labelledby="checkbox_label_current" style="width:16px;height:16px;border:1px solid #333;display:inline-block"></div>
+            <label id="checkbox_label_current">I currently work here</label>
+            <input type="checkbox" name="current" aria-hidden="true" tabindex="-1" style="width:16px;height:16px">`
+          const box = row.querySelector('[role=checkbox]')
+          box.addEventListener('click', () => {
+            const on = box.getAttribute('aria-checked') !== 'true'
+            box.setAttribute('aria-checked', String(on))
+            ed.querySelector('#end_date').closest('.dp').style.display = on ? 'none' : ''
+          })
+        } else {
+          if (type === 'date') row.className = 'dp'
+          const tag = type === 'textarea' ? 'textarea' : 'input'
+          row.innerHTML = `<label id="${id}_label">${label}</label>
+            <div class="react-datepicker-wrapper"><${tag} id="${id}" name="${id}" aria-labelledby="${id}_label"
+              ${req ? 'required aria-required="true"' : ''} ${type === 'date' ? 'placeholder="MM/YYYY" inputmode="tel"' : ''}></${tag}></div>`
+          if (type === 'date') datePicker(row.querySelector('input'))
+        }
+        ed.appendChild(row)
+      }
+      const save = document.createElement('button'); save.type = 'button'; save.dataset.ui = 'save-section'; save.textContent = 'Update'
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.dataset.ui = 'cancel-section'; cancel.textContent = 'Cancel'
+      const done = () => { ed.remove(); add.disabled = false; add.removeAttribute('aria-disabled') }
+      cancel.addEventListener('click', done)
+      save.addEventListener('click', () => {
+        const req = ed.querySelector('[required]')
+        if (!req.value) { if (!ed.querySelector('[role=alert]')) ed.insertAdjacentHTML('beforeend', '<span role="alert">Required</span>'); return }
+        const li = document.createElement('li')
+        li.innerHTML = [...ed.querySelectorAll('input:not([type=checkbox]), textarea')]
+          .filter((i) => i.value).map((i) => `<dl><dt>${i.name}</dt><dd data-ui="${i.name}">${i.value}</dd></dl>`).join('')
+        const cur = ed.querySelector('[role=checkbox]')
+        if (cur && cur.getAttribute('aria-checked') === 'true') li.insertAdjacentHTML('beforeend', '<dl><dt>current</dt><dd data-ui="current">yes</dd></dl>')
+        sec.querySelector('.items').appendChild(li)
+        window.saves++
+        done()
+      })
+      ed.append(save, cancel)
+      sec.appendChild(ed)
+    })
+  }
+</script>
+</body></html>
