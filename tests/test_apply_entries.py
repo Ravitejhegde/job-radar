@@ -21,10 +21,31 @@ def test_education_blocks_from_the_kit_with_guessed_months():
          "ug_end": "05/2023", "ug_specialization": "Computer Science"}
     pg, ug = kit.entries(v, None)["education"]
     assert pg == {"school": "PG College", "degree": "MCA", "field": "Computer Applications",
+                  "university": "", "level": "master",
                   "score": "8.1", "start": "2023-08", "end": "2025-06", "year": "2025",
                   "guess": ["end", "start"]}
     assert ug["start"] == "2020-07" and ug["end"] == "2023-05" and ug["guess"] == []
-    assert ug["field"] == "Computer Science"
+    assert ug["field"] == "Computer Science" and ug["level"] == "bachelor"
+
+
+def test_university_goes_with_its_block():
+    v = {"pg_degree": "MCA", "pg_college": "PG College", "pg_university": "PG University",
+         "ug_college": "UG College", "ug_university": "UG University"}
+    pg, ug = kit.entries(v, None)["education"]
+    assert pg["university"] == "PG University" and ug["university"] == "UG University"
+
+
+def test_derived_answers_for_common_screening_questions():
+    k = kit.ApplyKit(answers={"address": "12 MG Road", "total_exp": "0"})
+    v = kit.values(k, None)
+    assert v["permanent_address"] == "12 MG Road"  # the kit asks it only "if different"
+    assert v["has_experience"] == "No" and v["is_fresher"] == "Yes"
+    assert v["phone_type"] == "Mobile"
+    k = kit.ApplyKit(answers={"total_exp": "2 years", "permanent_address": "Home"})
+    v = kit.values(k, None)
+    assert v["has_experience"] == "Yes" and v["is_fresher"] == "No"
+    assert v["permanent_address"] == "Home"
+    assert "has_experience" not in kit.values(kit.ApplyKit(answers={}), None)
 
 
 def test_no_school_means_no_education_block():

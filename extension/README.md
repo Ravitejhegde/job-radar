@@ -18,6 +18,32 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.9.0 (Job Radar v6.27): tested on many more kinds of forms
+
+After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.
+
+Tested on copies of Greenhouse (old and new), Lever, Ashby, SmartRecruiters, Workday and an
+Indian company's own form (tests/test_autofill_formlab.py). What changed:
+
+- Greenhouse (old style): dropdowns drawn by select2 are filled again (1.7.2 and 1.8.0 skipped them).
+- Degree lists: "MCA" picks "Master's Degree", "Post Graduation" or "Master of Computer
+  Applications (MCA)", whichever the list has. Field of study: when the list has no "Computer
+  Applications", the closest choice ("Computer Science") is picked and outlined blue.
+- Date boxes: month-only and year-only boxes ("MM" / "YYYY", "Start date year", month lists),
+  Workday's Month / Year boxes that take only typed keys, and Date of birth as Day / Month /
+  Year lists or a DD/MM/YYYY box.
+- A second Education block is now added on Greenhouse and Workday too (dropdown-type School).
+- Yes / No questions drawn as two buttons (Ashby) are answered. Only groups whose every button
+  is an answer word, never cookie, feedback or consent questions.
+- SmartRecruiters-style forms whose boxes live inside web components are filled.
+- Indian forms: "Add More" rows of Graduation / Post Graduation tables (Qualification, College,
+  University, Specialization, Year, Percentage), "Year of passing" next to SSLC / PUC,
+  Permanent address (same as your address unless you set it), "Do you have work experience?".
+- Lever's location box: the matching place is picked from its suggestions, so it is kept.
+- New answers matched: Expected annual CTC, "Total years of professional experience", "work
+  from our office 5 days a week", Phone device type (Mobile), "Which of these have you used?"
+  (only skills you listed, exactly: "Java" is not "JavaScript").
+
 ## New in 1.8.0 (Job Radar v6.26): Education and Experience "+ Add"
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

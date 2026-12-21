@@ -151,6 +151,14 @@ FIRST_RULES: list[dict[str, object]] = [
     {"key": "reason_change", "match": [r"reason for (job )?(change|leaving|looking|switch)",
                                        r"why (are you|do you want to) (leave|leaving|change)"]},
     {"key": "permanent_address", "match": [r"permanent\s*address"]},
+    {"key": "phone_type", "match": [r"phone\s*(device\s*)?type", r"type of (phone|number)",
+                                    r"^\s*device\s*type"]},
+    {"key": "has_experience", "match": [r"^\s*(do|did) you have (any )?(prior |previous |relevant |"
+                                        r"professional |full[- ]time |industry )?(work |job )?"
+                                        r"experience\s*\??\s*$",
+                                        r"^\s*(any|prior|previous) (work )?experience\s*\??\s*$",
+                                        r"^\s*are you experienced\b"]},
+    {"key": "is_fresher", "match": [r"^\s*are you (a )?fresher\b"]},
     {"key": "address2", "match": [r"address\s*(line)?\s*2", r"apartment|suite|unit|landmark"]},
     {"key": "alt_email", "match": [r"alternat\w*\s*e-?mail", r"secondary\s*e-?mail"]},
     {"key": "mother_name", "match": [r"mother'?s?\s*name"]},

@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Job Application for Software Engineer at Example Co</title><style>
+.select2-hidden-accessible{border:0!important;clip:rect(0 0 0 0)!important;height:1px!important;overflow:hidden!important;padding:0!important;position:absolute!important;width:1px!important}
+.select2-container{display:inline-block;border:1px solid #aaa;min-width:220px;min-height:22px}
+</style></head><body>
+<!-- Greenhouse classic (boards.greenhouse.io): select2 hides each real <select> (aria-hidden,
+     tabindex -1) behind a box of its own; Education has MM and YYYY boxes and an
+     "+ Add another education" link that copies the block. -->
+<form id="application_form" onsubmit="window.submitted=true;return false">
+ <div class="field"><label for="first_name">First Name *</label><input id="first_name" name="job_application[first_name]"></div>
+ <div class="field"><label for="q_relocate">Are you currently based in or willing to relocate to Bengaluru? *</label>
+  <select id="q_relocate" class="s2"><option value="">--</option><option value="1">Yes</option><option value="0">No</option></select></div>
+ <div class="field"><label for="q_disability">Disability Status</label>
+  <select id="q_disability" class="s2"><option value="">Please select</option><option value="1">Yes</option><option value="2">No</option></select></div>
+ <div id="education_section"><label>Education</label>
+  <div class="education">
+   <div class="field"><label for="education_school_name_0">School</label><select id="education_school_name_0" class="s2"><option value="">Select a School</option><option value="1">Bangalore University</option><option value="2">Test Institute of Technology</option><option value="3">Test Degree College</option></select></div>
+   <div class="field"><label for="education_degree_0">Degree</label><select id="education_degree_0" class="s2"><option value="">Select a Degree</option><option value="1">High School</option><option value="2">Bachelor's Degree</option><option value="3">Master's Degree</option></select></div>
+   <div class="field"><label for="education_discipline_0">Discipline</label><select id="education_discipline_0" class="s2"><option value="">Select a Discipline</option><option value="1">Computer Science</option><option value="2">Engineering</option></select></div>
+   <fieldset class="field"><legend>Start Date</legend><input class="start-month" placeholder="MM" maxlength="2"> / <input class="start-year" placeholder="YYYY" maxlength="4"></fieldset>
+   <fieldset class="field"><legend>End Date</legend><input class="end-month" placeholder="MM" maxlength="2"> / <input class="end-year" placeholder="YYYY" maxlength="4"></fieldset>
+  </div>
+  <a href="#" id="add_education">+ Add another education</a>
+ </div>
+ <input type="submit" value="Submit Application">
+</form>
+<script>
+  function wrap(sel) {
+    sel.classList.add('select2-hidden-accessible'); sel.setAttribute('aria-hidden', 'true'); sel.tabIndex = -1
+    const box = document.createElement('span'); box.className = 'select2-container'
+    box.innerHTML = '<span class="select2-selection" role="combobox"><span class="select2-selection__rendered"></span></span>'
+    const show = () => { box.querySelector('.select2-selection__rendered').textContent = sel.options[sel.selectedIndex]?.text || '' }
+    sel.addEventListener('change', show); show()
+    sel.after(box)
+  }
+  document.querySelectorAll('select.s2').forEach(wrap)
+  document.getElementById('add_education').addEventListener('click', (e) => {
+    e.preventDefault()
+    const blocks = document.querySelectorAll('.education'), i = blocks.length
+    const copy = blocks[0].cloneNode(true)
+    copy.querySelectorAll('.select2-container').forEach((c) => c.remove())
+    copy.querySelectorAll('select, input').forEach((x) => { x.value = ''; if (x.id) x.id = x.id.replace(/_0$/, '_' + i) })
+    copy.querySelectorAll('label[for]').forEach((l) => { l.htmlFor = l.htmlFor.replace(/_0$/, '_' + i) })
+    document.getElementById('add_education').before(copy)
+    copy.querySelectorAll('select.s2').forEach(wrap)
+  })
+</script>
+</body></html>

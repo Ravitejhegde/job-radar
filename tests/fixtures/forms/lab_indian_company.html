@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Careers - Graduate Engineer Trainee - Apply</title></head><body>
+<!-- An Indian company's own careers form: tables, native date, radios, "Add More" rows,
+     Aadhaar / PAN / declaration / captcha that must never be filled. -->
+<form id="frm" onsubmit="window.submitted=true;return false">
+<h2>Personal Details</h2>
+<table class="form-table">
+ <tr><td><label for="fullName">Full Name (as per SSLC) <span class="req">*</span></label></td><td><input id="fullName" name="fullName" required></td></tr>
+ <tr><td><label for="fatherName">Father's Name <span class="req">*</span></label></td><td><input id="fatherName" name="fatherName" required></td></tr>
+ <tr><td><label for="dob">Date of Birth <span class="req">*</span></label></td><td><input id="dob" name="dob" type="date" required></td></tr>
+ <tr><td>Gender <span class="req">*</span></td><td>
+   <input type="radio" name="gender" id="gM" value="M"><label for="gM">Male</label>
+   <input type="radio" name="gender" id="gF" value="F"><label for="gF">Female</label>
+   <input type="radio" name="gender" id="gO" value="O"><label for="gO">Other</label></td></tr>
+ <tr><td><label for="mobile">Mobile No. <span class="req">*</span></label></td><td><input id="mobile" name="mobile" maxlength="10" required></td></tr>
+ <tr><td><label for="altMobile">Alternate Mobile No.</label></td><td><input id="altMobile" name="altMobile" maxlength="10"></td></tr>
+ <tr><td><label for="emailId">Email ID <span class="req">*</span></label></td><td><input id="emailId" name="emailId" type="email" required></td></tr>
+ <tr><td><label for="aadhaar">Aadhaar Number</label></td><td><input id="aadhaar" name="aadhaar" maxlength="12"></td></tr>
+ <tr><td><label for="pan">PAN Number</label></td><td><input id="pan" name="pan" maxlength="10"></td></tr>
+ <tr><td><label for="addr">Permanent Address <span class="req">*</span></label></td><td><textarea id="addr" name="addr" required></textarea></td></tr>
+ <tr><td><label for="state">State <span class="req">*</span></label></td><td><select id="state" name="state" required><option value="">--Select--</option><option value="KA">Karnataka</option><option value="TS">Telangana</option><option value="TN">Tamil Nadu</option></select></td></tr>
+ <tr><td><label for="city">City <span class="req">*</span></label></td><td><input id="city" name="city" required></td></tr>
+ <tr><td><label for="pin">PIN Code <span class="req">*</span></label></td><td><input id="pin" name="pin" maxlength="6" required></td></tr>
+</table>
+<h2>Educational Qualification</h2>
+<table class="form-table">
+ <tr><td><label for="sslc">SSLC / 10th Percentage <span class="req">*</span></label></td><td><input id="sslc" name="sslc" required></td>
+     <td><label for="sslcYear">Year of Passing</label></td><td><select id="sslcYear" name="sslcYear"><option value="">--Select--</option><option>2016</option><option>2017</option><option>2018</option><option>2019</option></select></td></tr>
+ <tr><td><label for="puc">PUC / 12th Percentage <span class="req">*</span></label></td><td><input id="puc" name="puc" required></td>
+     <td><label for="pucYear">Year of Passing</label></td><td><select id="pucYear" name="pucYear"><option value="">--Select--</option><option>2018</option><option>2019</option><option>2020</option><option>2021</option></select></td></tr>
+</table>
+<div id="eduSection">
+ <h3>Graduation / Post Graduation Details</h3>
+ <table id="eduTable" class="grid">
+  <thead><tr><th>Qualification</th><th>College Name</th><th>University</th><th>Specialization</th><th>Year of Passing</th><th>Percentage / CGPA</th></tr></thead>
+  <tbody></tbody>
+ </table>
+ <button type="button" id="addEdu">Add More</button>
+</div>
+<h2>Other Details</h2>
+<table class="form-table">
+ <tr><td><label for="backlogs">No. of Active Backlogs <span class="req">*</span></label></td><td><input id="backlogs" name="backlogs" type="number" required></td></tr>
+ <tr><td>Do you have work experience? <span class="req">*</span></td><td>
+   <input type="radio" name="hasExp" id="expY" value="Y"><label for="expY">Yes</label>
+   <input type="radio" name="hasExp" id="expN" value="N"><label for="expN">No</label></td></tr>
+ <tr><td><label for="ectc">Expected CTC (Rs. per annum) <span class="req">*</span></label></td><td><input id="ectc" name="ectc" required></td></tr>
+ <tr><td><label for="notice">Notice Period</label></td><td><select id="notice" name="notice"><option value="">--Select--</option><option>Immediate</option><option>15 Days</option><option>30 Days</option><option>60 Days</option></select></td></tr>
+ <tr><td>Preferred Locations</td><td>
+   <label><input type="checkbox" name="loc" value="BLR"> Bengaluru</label>
+   <label><input type="checkbox" name="loc" value="HYD"> Hyderabad</label>
+   <label><input type="checkbox" name="loc" value="PUN"> Pune</label></td></tr>
+ <tr><td><label for="captcha">Enter Captcha <img alt="captcha" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></label></td><td><input id="captcha" name="captcha"></td></tr>
+</table>
+<p><input type="checkbox" id="decl" name="decl" required><label for="decl">I hereby declare that the information furnished above is true to the best of my knowledge.</label></p>
+<button type="submit">Submit</button>
+</form>
+<script>
+  let n = 0
+  function addRow() {
+    n++
+    const tr = document.createElement('tr')
+    tr.innerHTML = `<td><select name="qual_${n}" aria-label="Qualification"><option value="">--Select--</option><option>Graduation</option><option>Post Graduation</option><option>Diploma</option></select></td>
+      <td><input name="college_${n}" aria-label="College Name"></td>
+      <td><input name="univ_${n}" aria-label="University"></td>
+      <td><input name="spec_${n}" aria-label="Specialization"></td>
+      <td><select name="year_${n}" aria-label="Year of Passing"><option value="">--Select--</option><option>2021</option><option>2022</option><option>2023</option><option>2024</option><option>2025</option></select></td>
+      <td><input name="pct_${n}" aria-label="Percentage / CGPA"></td>`
+    document.querySelector('#eduTable tbody').appendChild(tr)
+  }
+  document.getElementById('addEdu').addEventListener('click', addRow)
+</script>
+</body></html>

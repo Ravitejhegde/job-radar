@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Software Engineer - Example Co - SmartRecruiters</title></head><body>
+<!-- SmartRecruiters one-click apply style: web components (spl-input, spl-select, spl-textarea)
+     whose boxes live in open shadow roots; Experience / Education "+ Add" open an inline block
+     with a Save button. -->
+<oc-apply-form>
+<form id="sr" onsubmit="window.submitted=true;return false">
+ <section class="personal"><h3>Personal information</h3>
+  <spl-input formcontrolname="firstName" label="First name" required></spl-input>
+  <spl-input formcontrolname="lastName" label="Last name" required></spl-input>
+  <spl-input formcontrolname="email" label="Email" type="email" required></spl-input>
+  <spl-input formcontrolname="confirmEmail" label="Confirm your email" type="email" required></spl-input>
+  <spl-input formcontrolname="location" label="City" required></spl-input>
+  <spl-input formcontrolname="phoneNumber" label="Phone number" type="tel"></spl-input>
+ </section>
+ <section class="experience" data-test="experience-section"><h3>Experience</h3>
+  <div class="entries"></div>
+  <button type="button" class="add" data-test="experience-add">+ Add</button></section>
+ <section class="education" data-test="education-section"><h3>Education</h3>
+  <div class="entries"></div>
+  <button type="button" class="add" data-test="education-add">+ Add</button></section>
+ <section class="questions"><h3>Screening questions</h3>
+  <spl-select formcontrolname="q1" label="Are you willing to work from our Bengaluru office?" options="Yes|No" required></spl-select>
+  <spl-select formcontrolname="q2" label="Highest qualification" options="Diploma|Bachelor's degree|Master's degree|Doctorate" required></spl-select>
+  <spl-textarea formcontrolname="q3" label="Message to the hiring team"></spl-textarea>
+ </section>
+ <label><input type="checkbox" name="privacy" required> I have read and agree to the Privacy Policy</label>
+ <button type="submit">Submit</button>
+</form></oc-apply-form>
+<script>
+  class SplInput extends HTMLElement {
+    connectedCallback() {
+      if (this.shadowRoot) return
+      const r = this.attachShadow({ mode: 'open' })
+      const t = this.getAttribute('type') || 'text'
+      r.innerHTML = `<div class="spl-field"><label for="i">${this.getAttribute('label')}${this.hasAttribute('required') ? ' *' : ''}</label>
+        <input id="i" type="${t}" ${this.hasAttribute('required') ? 'required aria-required="true"' : ''}></div>`
+      r.querySelector('input').addEventListener('input', (e) => { this.value = e.target.value })
+    }
+  }
+  class SplTextarea extends HTMLElement {
+    connectedCallback() {
+      if (this.shadowRoot) return
+      const r = this.attachShadow({ mode: 'open' })
+      r.innerHTML = `<label for="t">${this.getAttribute('label')}</label><textarea id="t"></textarea>`
+    }
+  }
+  class SplSelect extends HTMLElement {
+    connectedCallback() {
+      if (this.shadowRoot) return
+      const r = this.attachShadow({ mode: 'open' })
+      const opts = this.getAttribute('options').split('|').map((o) => `<option>${o}</option>`).join('')
+      r.innerHTML = `<label for="s">${this.getAttribute('label')}${this.hasAttribute('required') ? ' *' : ''}</label>
+        <select id="s" ${this.hasAttribute('required') ? 'required' : ''}><option value="">Select</option>${opts}</select>`
+    }
+  }
+  customElements.define('spl-input', SplInput)
+  customElements.define('spl-textarea', SplTextarea)
+  customElements.define('spl-select', SplSelect)
+  const BLOCK = {
+    experience: `<spl-input formcontrolname="title" label="Title" required></spl-input>
+      <spl-input formcontrolname="company" label="Company" required></spl-input>
+      <spl-input formcontrolname="officeLocation" label="Office location"></spl-input>
+      <spl-textarea formcontrolname="description" label="Description"></spl-textarea>
+      <spl-input formcontrolname="startDate" label="From (MM/YYYY)"></spl-input>
+      <spl-input formcontrolname="endDate" label="To (MM/YYYY)"></spl-input>
+      <label><input type="checkbox" name="current"> I currently work here</label>`,
+    education: `<spl-input formcontrolname="institution" label="Institution" required></spl-input>
+      <spl-input formcontrolname="major" label="Major"></spl-input>
+      <spl-input formcontrolname="degree" label="Degree"></spl-input>
+      <spl-input formcontrolname="startDate" label="From (MM/YYYY)"></spl-input>
+      <spl-input formcontrolname="endDate" label="To (MM/YYYY)"></spl-input>`,
+  }
+  window.saved = { experience: [], education: [] }
+  for (const sec of document.querySelectorAll('section.experience, section.education')) {
+    const kind = sec.classList.contains('experience') ? 'experience' : 'education'
+    const add = sec.querySelector('.add')
+    add.addEventListener('click', () => {
+      if (sec.querySelector('.editor')) return
+      const ed = document.createElement('div'); ed.className = 'editor'
+      ed.innerHTML = BLOCK[kind] + '<button type="button" class="save">Save</button><button type="button" class="cancel">Cancel</button>'
+      sec.querySelector('.entries').after(ed)
+      ed.querySelector('.cancel').addEventListener('click', () => ed.remove())
+      ed.querySelector('.save').addEventListener('click', () => {
+        const vals = {}
+        for (const el of ed.querySelectorAll('spl-input, spl-textarea')) {
+          const box = el.shadowRoot.querySelector('input, textarea'); vals[el.getAttribute('formcontrolname')] = box.value
+        }
+        const req = ed.querySelector('spl-input[required]').shadowRoot.querySelector('input')
+        if (!req.value) return
+        window.saved[kind].push(vals)
+        const p = document.createElement('p'); p.className = 'entry'; p.textContent = Object.values(vals).filter(Boolean).join(' · ')
+        sec.querySelector('.entries').appendChild(p)
+        ed.remove()
+      })
+    })
+  }
+</script>
+</body></html>

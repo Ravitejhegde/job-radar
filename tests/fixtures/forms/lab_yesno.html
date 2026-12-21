@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Software Engineer @ Example Co</title><style>._active_{background:#333;color:#fff}</style></head><body>
+<!-- Ashby (jobs.ashbyhq.com): Yes / No questions are two buttons that keep the answer in a
+     hidden input. A group with a button that is not an answer word is never pressed. -->
+<form class="ashby-application-form-container" onsubmit="window.submitted=true;return false">
+ <div class="_fieldEntry_"><label for="name">Name<span>*</span></label><input id="name" name="name" required></div>
+ <div class="_fieldEntry_"><label id="reloc-label">Are you willing to relocate to Bengaluru?<span>*</span></label>
+  <div class="_yesno_" role="group" aria-labelledby="reloc-label"><button type="button" class="_option_">Yes</button><button type="button" class="_option_">No</button></div>
+  <input type="hidden" name="relocate_q" data-answer="relocate_q"></div>
+ <div class="_fieldEntry_"><label id="visa-label">Will you require visa sponsorship now or in the future?<span>*</span></label>
+  <div class="_yesno_" role="group" aria-labelledby="visa-label"><button type="button" class="_option_">Yes</button><button type="button" class="_option_">No</button></div>
+  <input type="hidden" name="sponsor_q" data-answer="sponsor_q"></div>
+ <div class="_fieldEntry_"><label id="pet-label">Do you like cats more than dogs?</label>
+  <div class="_yesno_" role="group" aria-labelledby="pet-label"><button type="button" class="_option_">Yes</button><button type="button" class="_option_">No</button></div>
+  <input type="hidden" name="pet_q" data-answer="pet_q"></div>
+ <div class="_fieldEntry_"><label id="del-label">Are you willing to relocate if needed?</label>
+  <div class="_actions_"><button type="button" class="_option_">Yes</button><button type="button" class="_option_" id="delete">Delete my application</button></div></div>
+ <label class="_consent_"><input type="checkbox" name="consent"> I consent to Example Co processing my personal data.</label>
+ <button type="submit">Submit Application</button>
+</form>
+<script>
+  window.clicks = []
+  for (const g of document.querySelectorAll('._yesno_, ._actions_')) {
+    const hidden = g.parentElement.querySelector('input[type=hidden]')
+    for (const b of g.querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', 'false')
+      b.addEventListener('click', () => {
+        window.clicks.push(b.textContent)
+        g.querySelectorAll('button').forEach((x) => { x.classList.toggle('_active_', x === b); x.setAttribute('aria-pressed', String(x === b)) })
+        if (hidden) hidden.value = b.textContent
+      })
+    }
+  }
+</script>
+</body></html>

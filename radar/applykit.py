@@ -167,12 +167,15 @@ RULES: list[dict[str, object]] = [
     {"key": "current_company", "match": [r"current\s*(company|employer|organi[sz]ation)",
                                          r"present\s*(company|employer)", r"most recent employer"]},
     {"key": "relevant_exp", "match": [r"relevant\s*experience"]},
-    {"key": "total_exp", "match": [r"total\s*(work\s*)?experience", r"years\s*of\s*experience",
+    {"key": "total_exp", "match": [r"total\s*(years\s*of\s*)?(work\s*|professional\s*)?experience",
+                                   r"years\s*of\s*(\w+\s*){0,2}experience",
                                    r"experience\s*\(?in\s*years", r"how many years"]},
     {"key": "current_ctc", "match": [r"current\s*(ctc|salary|compensation|package)",
                                      r"present\s*(ctc|salary)"]},
     {"key": "expected_ctc", "match": [r"expected\s*(ctc|salary|compensation|package)",
-                                      r"salary\s*expectation", r"desired\s*(salary|pay)"]},
+                                      r"expected\b.{0,25}\b(ctc|salary|compensation|package|"
+                                      r"stipend)", r"salary\s*expectation",
+                                      r"desired\s*(salary|pay)"]},
     {"key": "notice_period", "match": [r"notice\s*period"]},
     {"key": "start_date", "match": [r"start\s*date", r"when can you (start|join)",
                                     r"earliest.*(start|join)", r"date of joining",
@@ -196,7 +199,9 @@ RULES: list[dict[str, object]] = [
     {"key": "gap_years", "match": [r"\bgap\b"]},
     {"key": "relocate", "match": [r"relocat"]},
     {"key": "preferred_locations", "match": [r"preferred\s*(work\s*)?location"]},
-    {"key": "work_mode_ok", "match": [r"work\s*from\s*office|on-?site|in\s*office|hybrid"]},
+    {"key": "work_mode_ok", "match": [r"work\s*from\s*office|on-?site|in\s*office|hybrid",
+                                      r"work(ing)?\s+(from|at|in)\s+(the\s+|our\s+)?([a-z]+\s+){0,3}"
+                                      r"office", r"office\b.{0,30}\b\d\s*days"]},
     {"key": "shifts_ok", "match": [r"(rotational|night|rotating|us|uk|late|flexible)\s*shifts?",
                                    r"(work|ok|okay|comfortable|willing|able)\b.{0,30}shifts?\b"],
      "avoid": [r"prefer"]},
@@ -215,9 +220,15 @@ RULES: list[dict[str, object]] = [
     {"key": "worked_before", "match": [r"(previously|ever|before).*(worked|employed)",
                                        r"former employee"]},
     {"key": "relatives", "match": [r"relative|family member.*(work|employ)"]},
-    {"key": "languages_known", "match": [r"languages?\s*(known|spoken)", r"^\s*languages?"]},
+    {"key": "languages_known", "match": [r"languages?\s*(known|spoken)", r"^\s*languages?"],
+     "avoid": [r"programming|coding|computer|scripting"]},
     {"key": "hobbies", "match": [r"hobb|interests"]},
-    {"key": "skills_line", "match": [r"\bskills?\b", r"technolog(y|ies)\s*(you know|known)"]},
+    {"key": "skills_line", "match": [r"\bskills?\b", r"technolog(y|ies)\s*(you know|known)",
+                                     r"programming\s*languages?",
+                                     r"which of (these|the following)\b.{0,40}\b(used|worked|know|"
+                                     r"familiar|proficient|experience)",
+                                     r"(technologies|tools|frameworks|tech stack)\b.{0,30}\b(used|"
+                                     r"know|worked|proficient|familiar)"]},
     {"key": "summary", "match": [r"summary|about (yourself|you)|tell us about|introduce yourself"]},
     {"key": "cover_letter", "match": [r"cover\s*letter", r"why (do you want|are you interested)",
                                       r"why .*(join|this role|us)", r"motivation"]},
@@ -356,6 +367,14 @@ def values(kit: ApplyKit, profile: CareerProfile | None) -> dict[str, str]:
         out.setdefault("cover_letter", kit.cover_letter)
     if not out.get("highest_qualification") and out.get("pg_degree"):
         out["highest_qualification"] = out["pg_degree"]
+    if not out.get("permanent_address") and out.get("address"):
+        out["permanent_address"] = out["address"]  # the kit asks it only "if different"
+    exp = str(out.get("total_exp", "")).strip()
+    if exp:  # "Do you have work experience?" / "Are you a fresher?"
+        years = float(re.sub(r"[^\d.]", "", exp) or 0)
+        out.setdefault("has_experience", "Yes" if years > 0 else "No")
+        out.setdefault("is_fresher", "No" if years > 0 else "Yes")
+    out.setdefault("phone_type", "Mobile")
     out["phone_full"] = f"{out.get('phone_code', '+91')} {out.get('phone', '')}".strip()
     return out
 
@@ -428,6 +447,8 @@ def _education(v: dict[str, str], level: str) -> dict[str, object] | None:
     if not start and end and years:
         start, guess = f"{int(end[:4]) - years}-08", guess + ["start"]  # classes start ~August
     return {"school": school, "degree": degree, "field": field,
+            "university": v.get(f"{level}_university", "").strip(),
+            "level": "master" if level == "pg" else "bachelor",
             "score": v.get(f"{level}_score", "").strip(), "start": start, "end": end,
             "year": (end or year)[:4], "guess": guess}
 

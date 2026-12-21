@@ -40,6 +40,30 @@ export async function fillPage(data, opts) {
   const host = location.hostname.replace(/^www\./, '')
   let conf = 'sure' // how sure the answer being filled right now is: sure | guess
 
+  // Boxes inside web components (open shadow roots, e.g. SmartRecruiters' spl-input) count too.
+  const up = (n) => n.parentElement || (n.getRootNode?.() instanceof ShadowRoot ? n.getRootNode().host : null)
+  function deepAll(sel, root = document) {
+    const out = []
+    const walk = (r) => {
+      for (const el of r.querySelectorAll('*')) {
+        if (el.matches(sel)) out.push(el)
+        if (el.shadowRoot) walk(el.shadowRoot)
+      }
+    }
+    walk(root)
+    return out
+  }
+  const deepContains = (a, b) => { for (let n = b; n; n = up(n)) if (n === a) return true; return false }
+  const closestDeep = (el, sel) => { for (let n = el; n; n = up(n)) if (n.matches?.(sel)) return n; return null }
+  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
+  const press = (el) => {
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window, composed: true }))
+    }
+  }
+
   const visible = (el) => {
     if (el.type === 'hidden' || el.disabled || el.readOnly) return false
     const r = el.getBoundingClientRect()
@@ -48,17 +72,30 @@ export async function fillPage(data, opts) {
     // A box the site hides from people (aria-hidden, or out of the Tab order with no label of
     // its own) is the site's own bookkeeping, e.g. Workable's city/postcode/country behind the
     // Address box: typing there makes the site add that text to the field you can see.
-    if (el.closest('[aria-hidden="true"]')) return false
-    if (el.getAttribute('tabindex') === '-1' && !ownLabel(el) && !el.getAttribute('placeholder')) return false
+    // A <select> hidden that way is the real answer behind a select2 dropdown: it counts.
+    if (el.tagName !== 'SELECT') {
+      if (el.closest('[aria-hidden="true"]')) return false
+      if (el.getAttribute('tabindex') === '-1' && !ownLabel(el) && !el.getAttribute('placeholder')) return false
+    }
     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'
   }
   const textOf = (el) => (el ? (el.innerText || el.textContent || '') : '')
-  const byIds = (ids) => (ids || '').split(/\s+/).map((id) => textOf(document.getElementById(id))).join(' ')
+  const byIds = (ids, ctx) => {
+    const root = ctx?.getRootNode?.()
+    const get = (id) => (root && root !== document && root.getElementById ? root.getElementById(id) : null) || document.getElementById(id)
+    return (ids || '').split(/\s+/).filter(Boolean).map((id) => textOf(get(id))).join(' ')
+  }
+  // a block's text without the options of the dropdowns in it
+  const plainText = (node) => {
+    let t = textOf(node)
+    for (const s of node.querySelectorAll('select, datalist')) { const x = textOf(s); if (x) t = t.replace(x, ' ') }
+    return t
+  }
 
   function ownLabel(el) {
     let t = ''
     if (el.labels && el.labels.length) t = [...el.labels].map(textOf).join(' ')
-    if (!t && el.getAttribute('aria-labelledby')) t = byIds(el.getAttribute('aria-labelledby'))
+    if (!t && el.getAttribute('aria-labelledby')) t = byIds(el.getAttribute('aria-labelledby'), el)
     if (!t) t = el.getAttribute('aria-label') || ''
     if (!t && el.closest('label')) t = textOf(el.closest('label'))
     return norm(t)
@@ -69,7 +106,7 @@ export async function fillPage(data, opts) {
     if (fs && fs.querySelector('legend')) return norm(textOf(fs.querySelector('legend')))
     const grp = el.closest('[role=radiogroup],[role=group]')
     if (grp) {
-      const t = grp.getAttribute('aria-label') || byIds(grp.getAttribute('aria-labelledby'))
+      const t = grp.getAttribute('aria-label') || byIds(grp.getAttribute('aria-labelledby'), grp)
       if (t) return norm(t)
     }
     let node = el.parentElement
@@ -77,14 +114,47 @@ export async function fillPage(data, opts) {
       const inputs = node.querySelectorAll('input,select,textarea')
       // text around another labelled box belongs to that box ("First name"), not to this one
       if ([...inputs].some((x) => x !== el && x.type !== 'radio' && x.type !== 'checkbox' && x.type !== 'hidden' && ownLabel(x))) break
-      const all = norm(textOf(node))
+      const all = norm(plainText(node))
       if (all && all.length < 400) {
         let q = all
-        for (const x of inputs) { const l = ownLabel(x); if (l && (x.type === 'radio' || x.type === 'checkbox')) q = q.replace(l, ' ') }
+        for (const x of inputs) {
+          const l = ownLabel(x)
+          if (!l || (x.type !== 'radio' && x.type !== 'checkbox')) continue
+          const at = q.lastIndexOf(l) // the answers come after the question
+          if (at >= 0) q = `${q.slice(0, at)} ${q.slice(at + l.length)}`
+        }
         q = norm(q)
         if (q.length > 2) return q.slice(0, 250)
       }
       if (inputs.length > 12) break
+    }
+    return ''
+  }
+  // "Year of passing" / "Percentage" in a table row that starts with "SSLC / 10th": the row
+  // says which one it is
+  const LEVEL_WORD = /\b(10th|12th|sslc|ssc|hsc|puc|matric|intermediate|diploma|graduat\w*|post graduat\w*|\bug\b|\bpg\b|degree|bachelor|master)\b/
+  const GENERIC = /^(year of (passing|completion)|passing year|completion year|percentage|percent|marks|cgpa|gpa|score|grade|board|school( name)?|college( name)?|institute( name)?|university|specializ\w*|specialis\w*|stream|branch)\b/
+  function rowContext(el) {
+    const tr = el.closest('tr')
+    if (!tr) return ''
+    for (const c of tr.children) {
+      if (c.contains(el)) break
+      if (c.querySelector('input, select, textarea')) continue
+      const t = norm(plainText(c))
+      if (LEVEL_WORD.test(t)) return t.slice(0, 60)
+    }
+    return ''
+  }
+  // "Month" / "Year" boxes of a date: the question is the date's own label ("From", "To")
+  const DATE_PART = /^(month|year|day|mm|yyyy|yy|dd)$/
+  const partName = (x) => norm(x.getAttribute('aria-label') || x.getAttribute('placeholder') || (x.labels?.[0] ? textOf(x.labels[0]) : ''))
+  function groupLabel(el) {
+    let node = up(el)
+    for (let i = 0; i < 4 && node; i++, node = up(node)) {
+      // only as far up as the date's own boxes go: never another question's label
+      if ([...node.querySelectorAll('input, select, textarea')].some((x) => x.type !== 'hidden' && !DATE_PART.test(partName(x)))) break
+      const lab = [...node.querySelectorAll('label, legend, [class*="label"]')].find((l) => !l.contains(el) && !l.control && !l.querySelector?.('input, select, textarea'))
+      if (lab) { const t = norm(textOf(lab)); if (t && t.length < 80) return t }
     }
     return ''
   }
@@ -100,12 +170,16 @@ export async function fillPage(data, opts) {
     let q = el.type === 'radio' || el.type === 'checkbox' ? question(el) : ownLabel(el)
     if (!q) q = ownLabel(el) || question(el)
     if (!q) q = norm(el.getAttribute('placeholder') || '')
+    if (DATE_PART.test(q)) { const g = groupLabel(el); if (g) q = `${g} ${q}` }
+    if (q.length < 40 && GENERIC.test(q) && !LEVEL_WORD.test(q)) { const c = rowContext(el); if (c) q = `${c} ${q}` }
     // Workday (data-automation-id), Angular forms (formcontrolname), test ids and the
     // browser's own autocomplete hints often name the field better than its label does.
-    const extra = ['data-automation-id', 'formcontrolname', 'data-qa', 'data-testid', 'data-field', 'data-name']
-      .map((a) => el.getAttribute?.(a) || '').join(' ')
+    const host = el.getRootNode?.()?.host // a box inside a web component: the component's name
+    const ATTRS = ['data-automation-id', 'formcontrolname', 'data-qa', 'data-testid', 'data-field', 'data-name']
+    const extra = ATTRS.map((a) => `${el.getAttribute?.(a) || ''} ${host?.getAttribute?.(a) || ''}`).join(' ')
     const ac = AC[(el.getAttribute?.('autocomplete') || '').toLowerCase().split(/\s+/).pop()] || ''
-    const attrs = norm(`${el.name || ''} ${el.id || ''} ${extra} ${ac}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-[\]]+/g, ' '))
+    const hostName = host ? `${host.getAttribute('name') || ''} ${host.id || ''}` : ''
+    const attrs = norm(`${el.name || ''} ${el.id || ''} ${hostName} ${extra} ${ac}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-[\]]+/g, ' '))
     return { q, attrs }
   }
   function keyFor(q, attrs) {
@@ -185,15 +259,35 @@ export async function fillPage(data, opts) {
     if (best && score >= 0.6) { conf = 'guess'; return best }
     return { want: null }
   }
-  const fieldId = (el) => (el ? (el.name || el.id || '') : '').slice(0, 120)
+  const fieldId = (el) => {
+    if (!el) return ''
+    const host = el.getRootNode?.()?.host // boxes in web components all have the same inner id
+    const h = host ? (host.getAttribute('formcontrolname') || host.getAttribute('name') || host.id || host.tagName.toLowerCase()) : ''
+    return (h ? `${h}/${el.name || el.id || ''}` : (el.name || el.id || '')).slice(0, 120)
+  }
   function setValue(el, value) {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype
       : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype
     const setter = Object.getOwnPropertyDescriptor(proto, 'value').set
     el.focus()
     setter.call(el, value)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    el.dispatchEvent(new Event('change', { bubbles: true }))
+    el.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
+    el.dispatchEvent(new Event('blur', { bubbles: true }))
+  }
+  // Type a few characters as key presses, for date boxes that take only typed keys (Workday's
+  // Month / Year boxes ignore a value set directly).
+  async function typeKeys(el, text) {
+    el.focus()
+    for (const ch of String(text)) {
+      const o = { key: ch, code: /\d/.test(ch) ? `Digit${ch}` : '', bubbles: true, cancelable: true, composed: true }
+      const taken = !el.dispatchEvent(new KeyboardEvent('keydown', o)) // the box handled it itself
+      el.dispatchEvent(new KeyboardEvent('keypress', o))
+      if (!taken) { try { document.execCommand('insertText', false, ch) } catch (e) {} }
+      el.dispatchEvent(new KeyboardEvent('keyup', o))
+      await sleep(15)
+    }
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
     el.dispatchEvent(new Event('blur', { bubbles: true }))
   }
   function click(el) {
@@ -215,11 +309,93 @@ export async function fillPage(data, opts) {
       if (!isNaN(na) && na === nb) return 80
       if (/(less than|below|under|<)\s*1|fresher|0\s*year|no experience/.test(a) && nb < 1) return 80
     }
-    if (a.startsWith(b) || b.startsWith(a)) return 70
-    if (a.includes(b) || (b.length > 3 && b.includes(a))) return 60
+    // a short answer ("BE", "MCA") must be a word of the option, not part of one ("Bengaluru")
+    const short = b.length <= 3 && !wordIn(a, b)
+    if ((a.startsWith(b) && !short) || b.startsWith(a)) return 70
+    if ((a.includes(b) && !short) || (b.length > 3 && b.includes(a))) return 60
     if (/immediate/.test(b) && /immediate|0\s*day|less than 15|15 days/.test(a)) return 75
     if (/^(prefer not|decline|i don.t wish)/.test(b) && /prefer not|decline|don.t wish|not to/.test(a)) return 75
     return 0
+  }
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  function wordIn(a, w) { return new RegExp(`(^|[^a-z0-9])${esc(w)}($|[^a-z0-9])`).test(a) }
+  // Other ways forms write the same answer, tried after your own words: a degree's full name
+  // and level ("MCA" -> "Master of Computer Applications", "Master's Degree", "Post Graduation"),
+  // and close fields of study (a list without "Computer Applications" -> "Computer Science").
+  const DEGREES = [
+    [/^m\.?\s?c\.?\s?a\b|master of computer app/, 'Master of Computer Applications', 'master'],
+    [/^b\.?\s?c\.?\s?a\b|bachelor of computer app/, 'Bachelor of Computer Applications', 'bachelor'],
+    [/^m\.?\s?tech\b|master of tech/, 'Master of Technology', 'master'],
+    [/^b\.?\s?tech\b|bachelor of tech/, 'Bachelor of Technology', 'bachelor'],
+    [/^m\.?\s?e\b\.?|master of eng/, 'Master of Engineering', 'master'],
+    [/^b\.?\s?e\b\.?|bachelor of eng/, 'Bachelor of Engineering', 'bachelor'],
+    [/^m\.?\s?sc\b|^m\.?\s?s\b|master of sci/, 'Master of Science', 'master'],
+    [/^b\.?\s?sc\b|bachelor of sci/, 'Bachelor of Science', 'bachelor'],
+    [/^m\.?\s?com\b|master of com/, 'Master of Commerce', 'master'],
+    [/^b\.?\s?com\b|bachelor of com/, 'Bachelor of Commerce', 'bachelor'],
+    [/^m\.?\s?b\.?\s?a\b|^pgdm\b|master of bus/, 'Master of Business Administration', 'master'],
+    [/^b\.?\s?b\.?\s?a\b|bachelor of bus/, 'Bachelor of Business Administration', 'bachelor'],
+    [/^m\.?\s?a\b|master of arts/, 'Master of Arts', 'master'],
+    [/^b\.?\s?a\b|bachelor of arts/, 'Bachelor of Arts', 'bachelor'],
+    [/^ph\.?\s?d\b|doctor/, 'Doctor of Philosophy', 'doctor'],
+    [/diploma|polytechnic/, '', 'diploma'],
+    [/^master|post\s*grad|^pg\b/, '', 'master'],
+    [/^bachelor|under\s*grad|^ug\b|^graduat/, '', 'bachelor'],
+  ]
+  const LEVELS = {
+    master: ["Master's Degree", 'Masters', "Master's", 'Master Degree', 'Post Graduation', 'Post Graduate', 'Postgraduate', 'PG'],
+    bachelor: ["Bachelor's Degree", 'Bachelors', "Bachelor's", 'Bachelor Degree', 'Graduation', 'Graduate', 'Undergraduate', 'Under Graduate', 'UG'],
+    doctor: ['Doctorate', 'PhD', 'Doctoral Degree'],
+    diploma: ['Diploma'],
+  }
+  const NOT_LEVEL = {
+    master: /bachelor|under\s*grad|\bug\b|high school|secondary|diploma|associate|doctor|ph\.?\s?d/,
+    bachelor: /master|post\s*grad|\bpg\b|high school|secondary|diploma|associate|doctor|ph\.?\s?d/,
+    doctor: /bachelor|master|diploma/,
+    diploma: /bachelor|master|doctor/,
+  }
+  function degreeWants(want, level) {
+    const d = DEGREES.find(([re]) => re.test(norm(want)))
+    const lv = d ? d[2] : level
+    return { wants: [want, d?.[1], ...(LEVELS[lv] || [])].filter(Boolean), not: NOT_LEVEL[lv] || null }
+  }
+  const FIELD_ALTS = [
+    [/computer app|^mca$|^bca$/, ['Computer Science', 'Computer Science and Engineering', 'Information Technology', 'Computer Engineering', 'Computers']],
+    [/computer science|^cse?$/, ['Computer Science and Engineering', 'Computer Engineering', 'Information Technology', 'Computers']],
+    [/information tech|^it$/, ['Information Technology', 'Computer Science', 'Computer Science and Engineering']],
+    [/electronics|^ece$/, ['Electronics and Communication Engineering', 'Electronics', 'Electrical Engineering']],
+  ]
+  // guessFrom: answers from this place on are close, not the same: outlined blue, "please check"
+  function fieldWants(want) {
+    const f = FIELD_ALTS.find(([re]) => re.test(norm(want)))
+    return { wants: [want, ...(f ? f[1] : [])].filter(Boolean), not: null, guessFrom: 1 }
+  }
+  function wantsFor(key, want, level) {
+    if (/^(highest_qualification|pg_degree|ug_degree)$/.test(key || '')) return degreeWants(want, level || (key === 'ug_degree' ? 'bachelor' : ''))
+    if (/^(pg_specialization|ug_specialization)$/.test(key || '')) return fieldWants(want)
+    return { wants: [want], not: null }
+  }
+  const flat = (s) => norm(s).replace(/['’.]/g, '').replace(/[-\s]+/g, ' ').trim()
+  function altScore(label, w) {
+    const a = flat(label), b = flat(w)
+    if (!a || !b) return 0
+    if (a === b) return 100
+    return wordIn(a, b) ? (b.length <= 3 ? 70 : 80) : 0
+  }
+  // The option that answers best: your own words first, then each other way in order. The first
+  // way any option fits wins. Returns { item, i } (i: which way matched) or null.
+  function bestOption(items, W, label, min = 60) {
+    for (let i = 0; i < W.wants.length; i++) {
+      let best = null, score = 0
+      for (const it of items) {
+        const t = label(it)
+        if (i > 0 && W.not && W.not.test(norm(t))) continue
+        const s = i === 0 ? Math.max(optionScore(t, W.wants[0]), altScore(t, W.wants[0])) : altScore(t, W.wants[i])
+        if (s > score) { score = s; best = it }
+      }
+      if (best && score >= min) return { item: best, i }
+    }
+    return null
   }
   function fmtFor(el, key, value) {
     let v = String(value)
@@ -230,7 +406,14 @@ export async function fillPage(data, opts) {
     const q0 = describe(el).q
     if ((key === 'expected_ctc' || key === 'current_ctc') && /^\d+(\.\d+)?$/.test(v.trim()) && +v < 200 && !/lakh|lpa|\bl\b|in lacs?/.test(q0)) {
       // the kit keeps lakh per year; a form without "lakh"/"LPA" in the question wants rupees
+      if (/month|per mon/.test(q0)) return String(Math.round(+v * 100000 / 12))
       return el.type === 'number' || /inr|rupee|₹|per annum|annual/.test(q0) ? String(Math.round(+v * 100000)) : `${v} LPA`
+    }
+    if (key === 'dob') { // a text box that says how to write the date: DD/MM/YYYY (Indian forms) or MM/DD/YYYY
+      const m = v.match(/(\d{4})-(\d{2})-(\d{2})/)
+      const hint = `${q0} ${el.getAttribute('placeholder') || ''}`.toLowerCase().replace(/\s+/g, '')
+      const f = hint.match(/(dd|mm)([-/.])(dd|mm)\2yyyy/)
+      if (m && f) return f[1] === 'dd' ? `${m[3]}${f[2]}${m[2]}${f[2]}${m[1]}` : `${m[2]}${f[2]}${m[3]}${f[2]}${m[1]}`
     }
     if (el.type === 'number') { const n = v.match(/\d+(\.\d+)?/); return n ? n[0] : '' }
     if (key === 'phone' && el.type === 'tel' && !/code/.test(describe(el).q)) {
@@ -255,6 +438,42 @@ export async function fillPage(data, opts) {
           : el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '1').trim() : (el.value || '1')
       }
     } catch (e) {}
+  }
+  // A location box that suggests places as you type (Lever, Google Places): click the place
+  // that starts with your city, so the form keeps it (a typed city alone is often not saved).
+  async function pickPlace(el, want) {
+    const w = norm(want)
+    if (!w) return false
+    await sleep(450)
+    // around this box: its parents up to the first one that holds another question's box
+    let around = el.parentElement
+    for (let i = 0; i < 4 && around?.parentElement && around.parentElement !== document.body; i++) {
+      const others = [...around.parentElement.querySelectorAll('input, select, textarea')].filter((x) => x !== el && x.type !== 'hidden')
+      if (others.length) break
+      around = around.parentElement
+    }
+    const roots = [around, ...[...document.querySelectorAll('.pac-container, [role=listbox]')].filter(shown)]
+    const cands = []
+    for (const root of roots) {
+      if (!root) continue
+      for (const o of root.querySelectorAll('[role=option], li, div, span, a')) {
+        if (o.contains(el) || o.querySelector('input, select, textarea, label') || !shown(o)) continue
+        const t = norm(textOf(o))
+        if (t && t.length <= 120 && t.startsWith(w) && !cands.some((c) => c.o === o)) cands.push({ o, t })
+      }
+    }
+    // the places themselves, not the list that holds them
+    let best = null, score = 0
+    for (const { o, t } of cands) {
+      if (cands.some((c) => c.o !== o && o.contains(c.o))) continue
+      const rest = t.slice(w.length)
+      const sc = !rest ? 100 : rest.startsWith(',') ? 90 : rest.startsWith(' ') ? 80 : 60
+      if (sc > score) { score = sc; best = o }
+    }
+    if (!best || score < 80) return false
+    press(best)
+    await sleep(200)
+    return true
   }
   const isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0] || null))
 
@@ -283,7 +502,7 @@ export async function fillPage(data, opts) {
     experience: /\b(experience|employment|job|position|work history|internships?)\b/,
   }
   const KIND_HEAD = {
-    education: /^(education|academic|qualifications?|schooling)\b/,
+    education: /^(education(al)?|academic|qualifications?|schooling|graduation|post graduation|degree details)\b/,
     experience: /^(work experience|experience|employment|work history|professional experience|internships?)\b/,
   }
   const ADD_RE = /^\+?\s*add(\s+(another|more|new))?\b/i
@@ -337,7 +556,7 @@ export async function fillPage(data, opts) {
     const own = (e) => {
       if (!e.isTrusted || window.__jrFilling) return
       window.__jrUserAt = Date.now()
-      const t = e.target
+      const t = e.composedPath?.()[0] || e.target // the box itself, also inside a web component
       if (e.type !== 'mousedown' && e.type !== 'keydown' && t?.matches?.('input,select,textarea') && !['submit', 'button', 'reset', 'image'].includes((t.type || '').toLowerCase())) {
         const ctl = t.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root')
         if (!ctl) {
@@ -370,8 +589,7 @@ export async function fillPage(data, opts) {
       if (window.__jrFilling) return // the first fill is still running
       // you are typing or have a dropdown open: wait until you are done
       if (Date.now() - (window.__jrUserAt || 0) < 2000 || listOpen()) { later(); return }
-      const fresh = [...document.querySelectorAll('input:not([type=hidden]), textarea, select')]
-        .filter((el) => !el.dataset.jrSeen)
+      const fresh = deepAll('input:not([type=hidden]), textarea, select').filter((el) => !el.dataset.jrSeen)
       if (!fresh.length) return
       busy = true
       self(data, { ...opts, watch: false, auto: true, overwrite: false, resume: result.resume ? null : opts.resume }).then((again) => {
@@ -389,7 +607,7 @@ export async function fillPage(data, opts) {
     const pending = new Map()
     let flush = null
     const learnOne = (el) => {
-      if (el.closest('[data-jr-entry-box]')) return // a block of Education / Experience, not a question
+      if (closestDeep(el, '[data-jr-entry-box]')) return // a block of Education / Experience, not a question
       const type = (el.type || '').toLowerCase()
       if (['password', 'file', 'hidden', 'submit', 'button', 'search'].includes(type)) return
       // a custom dropdown's search box: what counts is the option you pick (learned below)
@@ -424,7 +642,7 @@ export async function fillPage(data, opts) {
     const CTRL_SEL = '.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [role=combobox], [aria-haspopup=listbox], [data-automation-id="selectWidget"]'
     document.addEventListener('mousedown', (e) => {
       if (!e.isTrusted) return // only your own clicks; ours are never "trusted"
-      const t = e.target
+      const t = e.composedPath?.()[0] || e.target
       const c = t.closest?.(CTRL_SEL) || (t.matches?.('input[placeholder]') && /search and select|^select|choose/i.test(t.placeholder || '') ? t : null)
       if (c) { lastCtrl = c.closest('[data-jr-entry-box]') ? null : c; return }
       const opt = t.closest?.('[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"], .dropdown-item, mat-option, li[class*="option"]')
@@ -437,7 +655,8 @@ export async function fillPage(data, opts) {
       queue({ question: q, answer: textOf(opt).trim(), site: host, field: fieldId(inp) || ctrl.id || '', kind: 'combo', source: ctrl.dataset.jrFilled ? 'corrected' : 'picked' })
     }, true)
     document.addEventListener('change', (e) => {
-      if (!window.__jrFilling && e.isTrusted && e.target.matches?.('input,select,textarea')) learnOne(e.target)
+      const t = e.composedPath?.()[0] || e.target
+      if (!window.__jrFilling && e.isTrusted && t.matches?.('input,select,textarea')) learnOne(t)
     }, true)
   }
   window.__jrFilling = true
@@ -447,7 +666,7 @@ export async function fillPage(data, opts) {
   // kit (fillSections, below), never by the single-question rules: a block's "Start date" is
   // when your course began, not when you can join.
   const sections = findSections()
-  const fields = [...document.querySelectorAll('input, textarea, select')].filter(visible)
+  const fields = deepAll('input, textarea, select').filter(visible)
   const doneGroups = new Set()
   // a later run (next step of the form, page change) only looks at fields it has not seen yet
   // a site that redraws its form makes new boxes; one filled twice already is not filled again,
@@ -459,7 +678,7 @@ export async function fillPage(data, opts) {
   for (const el of fields) {
     const type = (el.type || '').toLowerCase()
     if (['submit', 'button', 'reset', 'image', 'password', 'search'].includes(type)) continue
-    if (el.closest('[data-jr-entry-box]')) continue // filled by fillSections
+    if (closestDeep(el, '[data-jr-entry-box]')) continue // filled by fillSections
     if (type !== 'radio' && type !== 'checkbox' && skip(el)) continue
     if (type === 'file') {
       const d = describe(el)
@@ -502,12 +721,17 @@ export async function fillPage(data, opts) {
       if (!want) { if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (group.some((g) => g.checked) && !opts.overwrite) continue
       if (type === 'radio' || group.length > 1) {
-        const wants = type === 'checkbox' ? String(want).split(',').map((s) => s.trim()) : [want]
+        const wants = type === 'checkbox' ? String(want).split(',').map((s) => s.trim()).filter(Boolean) : [want]
+        // ticking skills from your list: only the ones you named exactly ("Java" is not "JavaScript")
+        const min = type === 'checkbox' && key === 'skills_line' ? 100 : 60
         let any = false
         for (const w of wants) {
-          let best = null, score = 0
-          for (const g of group) { const s = optionScore(ownLabel(g) || g.value, w); if (s > score) { score = s; best = g } }
-          if (best && score >= 60 && !best.checked) { click(best); mark(best, '#1f8a4c', d.q.slice(0, 80)); any = true }
+          const W = wantsFor(key, w)
+          const hit = bestOption(group, W, (g) => ownLabel(g) || g.value, min)
+          if (hit && !hit.item.checked) {
+            if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
+            click(hit.item); mark(hit.item, '#1f8a4c', d.q.slice(0, 80)); any = true
+          }
         }
         if (any) result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
         else { result.needs.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')) }
@@ -529,66 +753,124 @@ export async function fillPage(data, opts) {
     if (A.id) result.used.push(A.id)
     const current = el.tagName === 'SELECT' ? (el.selectedIndex > 0 ? el.value : '') : el.value
     if (current && !opts.overwrite) continue
+    // date of birth as separate Day / Month / Year boxes: each gets its part
+    let partW = null
+    const dob = key === 'dob' && String(want || '').match(/(\d{4})-(\d{2})-(\d{2})/)
+    const part = dob && (d.q.match(/\b(day|dd|month|mm|year|yyyy|yy)$/) || [])[1]
+    if (part) {
+      partW = /day|dd/.test(part) ? { wants: [String(+dob[3]), dob[3]] }
+        : /month|mm/.test(part) ? { wants: [el.tagName === 'SELECT' ? MONTHS[+dob[2] - 1] : dob[2], String(+dob[2]), dob[2]] }
+          : { wants: [part === 'yy' ? dob[1].slice(2) : dob[1]] }
+      want = partW.wants[0]
+    }
     if (!want) {
       if (el.tagName === 'TEXTAREA' && d.q.length > 8) result.long.push(d.q.slice(0, 300))
       if (isRequired(el)) { result.needs.push(d.q.slice(0, 80) || el.name); mark(el, '#b7791f') }
       continue
     }
     if (el.tagName === 'SELECT') {
-      let best = null, score = 0
-      for (const o of el.options) { const s = optionScore(o.text, want); if (s > score && o.value !== '') { score = s; best = o } }
-      if (best && score >= 60) { setValue(el, best.value); mark(el, '#1f8a4c', d.q.slice(0, 80)); result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' }) }
-      else { result.needs.push(d.q.slice(0, 80)); mark(el, '#b7791f') }
+      const W = partW || wantsFor(key, want)
+      const hit = bestOption([...el.options].filter((o) => o.value !== ''), W, (o) => o.text)
+      if (hit) {
+        if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
+        setValue(el, hit.item.value); mark(el, '#1f8a4c', d.q.slice(0, 80)); result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
+      } else { result.needs.push(d.q.slice(0, 80)); mark(el, '#b7791f') }
       continue
     }
-    const v = fmtFor(el, key, want)
+    const v = partW ? want : fmtFor(el, key, want)
     if (!v) continue
     setValue(el, v)
     counted(el)
     mark(el, '#1f8a4c', d.q.slice(0, 80))
     result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
+    if (key === 'city' && el.tagName === 'INPUT') await pickPlace(el, v)
+  }
+
+  // Yes / No questions drawn as two buttons (Ashby): press the button that answers. Only groups
+  // whose every button is an answer word, so no other button on the page is ever pressed.
+  const ANSWER_BTN = /^(yes|no|maybe|not sure|prefer not to say)$/i
+  const isPressed = (b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true'
+    || /(^|[\s_-])(active|selected|checked|is-selected|pressed)([\s_-]|$)/i.test(String(b.className || ''))
+  const btnGroups = new Set()
+  for (const b of deepAll('button, [role=button], [role=radio]')) {
+    if (!ANSWER_BTN.test(textOf(b).trim()) || !shown(b) || btnGroups.has(b.parentElement)) continue
+    const grp = b.parentElement
+    btnGroups.add(grp)
+    const btns = [...grp.children].filter((x) => x.matches('button, [role=button], [role=radio]') && shown(x))
+    if (btns.length < 2 || btns.length > 4 || !btns.every((x) => ANSWER_BTN.test(textOf(x).trim()) && (x.type || '').toLowerCase() !== 'submit')) continue
+    if (btns.some(isPressed) || closestDeep(grp, '[data-jr-entry-box]') || (opts.auto && grp.dataset.jrSeen)) continue
+    grp.dataset.jrSeen = '1'
+    let q = stripQ(grp.getAttribute('aria-label')) || stripQ(byIds(grp.getAttribute('aria-labelledby'), grp))
+    if (!q) {
+      for (let n = grp.parentElement, i = 0; n && i < 3 && !q; n = n.parentElement, i++) {
+        let t = norm(plainText(n))
+        for (const x of btns) { const l = norm(textOf(x)); const at = t.lastIndexOf(l); if (at >= 0) t = `${t.slice(0, at)} ${t.slice(at + l.length)}` }
+        t = stripQ(t)
+        if (/[a-z]{3}/.test(t) && t.length < 300) q = t
+      }
+    }
+    // not a question of the application: cookies, "was this helpful?", newsletters, consent
+    if (!q || /cookie|consent|agree|accept|privacy|terms|newsletter|marketing|subscribe|notification|helpful|feedback/.test(q)) continue
+    const key = keyFor(q, '')
+    if (key === 'NEVER') { result.skipped.push(q.slice(0, 80)); continue }
+    const A = answerFor(q, '', '', key)
+    if (A.id) result.used.push(A.id)
+    if (!A.want) { if (/\*/.test(textOf(grp.parentElement))) result.needs.push(q.slice(0, 80)); continue }
+    const hit = bestOption(btns, { wants: [A.want] }, (x) => textOf(x))
+    if (!hit) { result.needs.push(q.slice(0, 80)); continue }
+    press(hit.item)
+    mark(hit.item, '#1f8a4c', q.slice(0, 80))
+    result.filled.push({ label: q.slice(0, 80), key: key || 'answer bank' })
   }
 
   // Custom "Search and Select" dropdowns (Darwinbox, ng-select, react-select, select2, MUI,
   // Workday): open, type the answer, click the best option. One at a time.
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
-  const press = (el) => {
-    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
-      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }))
-    }
-  }
   const PLACEHOLDER = /^(search and select|select|select an option|select one|choose|choose an option|please select|--\s*select\s*--|search|type to search)\.*$/i
   const CONTROL = '.ng-select, .select2-container, .select2-selection, [class*="select__control"], [class*="Select-control"], .MuiAutocomplete-root, [data-automation-id="selectWidget"], [role=combobox], [aria-haspopup=listbox], [class*="dropdown"][class*="select"], [class*="searchable"], [class*="multiselect"]'
   const OPTION = '[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"]:not([class*="options"]), .dropdown-item, mat-option, li[class*="option"], [class*="list-item"][class*="option"], .mat-option'
+  const PICKED = '[data-automation-id="selectedItem"], [class*="multiValue"], [class*="multi-value"], .select2-selection__choice, .ng-value, [class*="chip"], [class*="pill"]'
   const filledText = (ctrl) => {
     const v = ctrl.querySelector?.('.ng-value, [class*="singleValue"], [class*="single-value"], .select2-selection__rendered, [class*="selected-value"], [class*="selectedValue"]')
     const t = norm(v ? textOf(v) : '')
     if (t && !PLACEHOLDER.test(t)) return t
+    if (ctrl.tagName === 'BUTTON') { const b = norm(textOf(ctrl)); if (b && !PLACEHOLDER.test(b)) return b } // Workday: "Select One"
     const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector?.('input:not([type=hidden])')
     if (inp && inp.value && !PLACEHOLDER.test(inp.value.trim())) return inp.value
-    return ''
+    // a search box that adds what you pick as a pill next to it (Workday "School or University")
+    const pill = (ctrl.tagName === 'INPUT' ? ctrl.parentElement : ctrl)?.querySelector?.(PICKED)
+    return pill ? norm(textOf(pill)) || '1' : ''
   }
-  const controls = []
-  const seenCtrl = new Set()
-  const cands = [...document.querySelectorAll(CONTROL), ...[...document.querySelectorAll('input[placeholder]')].filter((i) => PLACEHOLDER.test((i.placeholder || '').trim()))]
-  for (let el of cands) {
-    if (el.closest('select') || el.tagName === 'SELECT' || el.type === 'hidden') continue
-    const outer = el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root') || el
-    if (seenCtrl.has(outer) || [...seenCtrl].some((c) => c.contains(outer) || outer.contains(c))) continue
-    if (!shown(outer)) continue
-    // the search box inside an open dropdown list is part of that list, not a question
-    if (el.tagName === 'INPUT' && !el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root')) {
-      let box = el.parentElement, inList = false
-      for (let i = 0; i < 3 && box && box !== document.body; i++, box = box.parentElement) if (box.querySelector(OPTION)) { inList = true; break }
-      if (inList) continue
+  const OUTER = '.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root'
+  // the dropdowns in a part of the page, each once (its outer box, not the boxes inside it)
+  function controlsIn(root) {
+    const out = []
+    const cand = [...root.querySelectorAll(CONTROL), ...[...root.querySelectorAll('input[placeholder]')].filter((i) => PLACEHOLDER.test((i.placeholder || '').trim()))]
+    for (const el of cand) {
+      if (el.closest('select') || el.tagName === 'SELECT' || el.type === 'hidden') continue
+      const outer = el.closest(OUTER) || el
+      if (out.some((c) => c === outer || c.contains(outer) || outer.contains(c))) continue
+      if (!shown(outer)) continue
+      // select2 over a real <select>: the <select> itself is answered (it holds the value)
+      if (outer.matches('.select2-container') && outer.previousElementSibling?.tagName === 'SELECT' && visible(outer.previousElementSibling)) continue
+      // the search box inside an open dropdown list is part of that list, not a question
+      if (el.tagName === 'INPUT' && !el.closest(OUTER)) {
+        let box = el.parentElement, inList = false
+        for (let i = 0; i < 3 && box && box !== document.body; i++, box = box.parentElement) if (box.querySelector(OPTION)) { inList = true; break }
+        if (inList) continue
+      }
+      out.push(outer)
     }
-    seenCtrl.add(outer)
-    controls.push(outer)
+    return out
   }
+  const controls = controlsIn(document)
+  const isMulti = (ctrl) => /multi/i.test(String(ctrl.className || '')) || !!ctrl.querySelector('[class*="multi"], [aria-multiselectable=true]')
+    || ctrl.getAttribute('aria-multiselectable') === 'true' || !!ctrl.closest('[data-automation-id="multiSelectContainer"]')
+  let pickedWay = 0 // which of the wanted answers the last pick matched (0 = your own words)
   // Open a custom dropdown, type the start of the answer and click the best option.
+  // want: your answer, or { wants: [...other ways to say it], not, guessFrom }.
   // Returns the picked option's text ('' when nothing fits: the list is closed again).
-  async function choose(ctrl, inp, want) {
+  async function choose(ctrl, inp, want, exact = false) {
+    const W = typeof want === 'object' ? want : { wants: [want], not: null }
     ctrl.scrollIntoView({ block: 'center' })
     press(inp || ctrl)
     if (inp) inp.focus()
@@ -597,27 +879,26 @@ export async function fillPage(data, opts) {
     const act = document.activeElement
     const actOk = act && act.tagName === 'INPUT' && !act.readOnly && (act === inp || ctrl.contains(act) || (!fields.includes(act) && !act.dataset.jrEntry))
     const typeIn = actOk ? act : (inp && !inp.readOnly ? inp : null)
-    const typed = String(want).split(/\s+/)[0].slice(0, 20)
+    const words = [...new Set(W.wants.map((w) => String(w).split(/[\s,]+/)[0].slice(0, 20)).filter(Boolean))]
     const setText = (t) => {
       if (!typeIn) return
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
       setter.call(typeIn, t)
-      typeIn.dispatchEvent(new Event('input', { bubbles: true }))
+      typeIn.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
       typeIn.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: t.slice(-1) || 'a' }))
     }
     const pick = () => {
-      let best = null, score = 0
-      for (const o of document.querySelectorAll(OPTION)) {
-        if (!shown(o) || o.closest('select') || o.getAttribute('aria-disabled') === 'true') continue
-        const s = optionScore(textOf(o), want)
-        if (s > score) { score = s; best = o }
-      }
-      return score >= 60 ? best : null
+      const shownOpts = [...document.querySelectorAll(OPTION)].filter((o) => shown(o) && !o.closest('select') && o.getAttribute('aria-disabled') !== 'true')
+      const hit = bestOption(shownOpts, W, textOf, exact ? 100 : 60)
+      if (hit) pickedWay = hit.i
+      return hit ? hit.item : null
     }
     let opt = null
-    for (const attempt of [typed, '']) {
-      if (typeIn) { setText(attempt); await sleep(600) }
-      for (let i = 0; i < 6 && !opt; i++) { opt = pick(); if (!opt) await sleep(250) }
+    // your own first word, then the whole list, then the first words of the other ways
+    const attempts = exact ? words.slice(0, 1) : [words[0], '', ...words.slice(1, 3)]
+    for (const attempt of attempts) {
+      if (typeIn) { setText(attempt || ''); await sleep(exact ? 400 : 600) }
+      for (let i = 0; i < (exact ? 3 : 6) && !opt; i++) { opt = pick(); if (!opt) await sleep(exact ? 150 : 250) }
       if (opt || !typeIn) break
     }
     if (opt) {
@@ -628,14 +909,33 @@ export async function fillPage(data, opts) {
       return text
     }
     if (typeIn) setText('')
-    const esc = document.activeElement || document.body
-    esc.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
+    const escTo = document.activeElement || document.body
+    escTo.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await sleep(150)
     return ''
   }
+  // A dropdown that takes several answers (skills): pick each of your skills the list has,
+  // matched exactly, up to 8.
+  async function chooseMany(ctrl, inp, list) {
+    // look at the whole list once, then pick only the skills it has
+    press(inp || ctrl)
+    if (inp) inp.focus()
+    await sleep(400)
+    const texts = [...document.querySelectorAll(OPTION)].filter((o) => shown(o) && !o.closest('select')).map((o) => textOf(o))
+    ;(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await sleep(150)
+    const todo = texts.length ? list.filter((w) => texts.some((t) => optionScore(t, w) >= 100)) : list.slice(0, 5)
+    const picked = []
+    for (const w of todo.slice(0, 8)) {
+      const t = await choose(ctrl, inp, w, true)
+      if (t) picked.push(t)
+    }
+    return picked.join(', ')
+  }
   for (const ctrl of controls) {
-    if (ctrl.closest('[data-jr-entry-box]')) continue // filled by fillSections
+    if (closestDeep(ctrl, '[data-jr-entry-box]')) continue // filled by fillSections
     if (filledText(ctrl)) continue
     const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
     if (!opts.overwrite && (ctrl.dataset.jrMine === '1' || (inp && mine(inp)) || (opts.auto && (ctrl.dataset.jrSeen || inp?.dataset.jrSeen)))) continue
@@ -648,7 +948,11 @@ export async function fillPage(data, opts) {
     const want = A.want
     if (A.id) result.used.push(A.id)
     if (!want) { if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') } continue }
-    const picked = await choose(ctrl, inp, want)
+    const W = wantsFor(key, want)
+    const many = key === 'skills_line' && /,/.test(String(want)) && isMulti(ctrl)
+    pickedWay = 0
+    const picked = many ? await chooseMany(ctrl, inp, String(want).split(',').map((x) => x.trim()).filter(Boolean)) : await choose(ctrl, inp, W)
+    if (W.guessFrom && pickedWay >= W.guessFrom) conf = 'guess'
     if (picked) {
       mark(ctrl, '#1f8a4c', q.slice(0, 80))
       ctrl.dataset.jrFilled = picked
@@ -680,31 +984,43 @@ export async function fillPage(data, opts) {
       ['location', /location|city/],
     ],
   }
-  // the box that names a block: its school, or its job title (not "Role description")
-  const KEY_FIELD = { education: /school|college|universit|institut/, experience: /title|\brole\b|position|designation/ }
-  const isKey = (kind, q) => KEY_FIELD[kind].test(q) && !/descri|summary|responsib|detail|duties/.test(q)
+  // the box that names a block: its school (else its university), or its job title (else the
+  // company), never "Role description"
+  const KEY_FIELD = {
+    education: [/school|college|institut/, /universit/],
+    experience: [/title|\brole\b|position|designation/, /company|employer|organi[sz]ation/],
+  }
+  const isKey = (kind, q, tier = 0) => KEY_FIELD[kind][tier].test(q) && !/descri|summary|responsib|detail|duties/.test(q)
   const CURRENT_RE = /current(ly)?|i work here|present|till date|still (work|study)/
-  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
   const qOf = (el) => { const d = describe(el); return norm(`${d.q} ${d.attrs}`) }
   const isCombo = (el) => el.tagName === 'INPUT' && (el.getAttribute('role') === 'combobox' || !!el.getAttribute('aria-autocomplete')
     || PLACEHOLDER.test((el.placeholder || '').trim()) || !!el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [aria-haspopup=listbox]'))
   const emptyEl = (el) => (el.tagName === 'SELECT' ? el.selectedIndex <= 0 || !el.value : !el.value)
+  // a block's name box is filled: typed in, or (a dropdown) showing what was picked
+  const keyFilled = (k) => {
+    if (!isCombo(k)) return !emptyEl(k)
+    const wrap = k.closest(`${OUTER}, [data-automation-id^="formField"], [data-automation-id="multiSelectContainer"]`) || k.parentElement
+    return !!(filledText(wrap) || wrap.querySelector(PICKED))
+  }
   // the blocks of a section: one per school / job-title box, each the largest part of the
   // section that holds only that one
   function blocksIn(box, kind) {
-    const keys = [...box.querySelectorAll('input, textarea, select')].filter((el) => visible(el) && el.type !== 'checkbox' && el.type !== 'radio' && isKey(kind, qOf(el)))
+    const cand = deepAll('input, textarea, select', box).filter((el) => visible(el) && el.type !== 'checkbox' && el.type !== 'radio')
+    let keys = cand.filter((el) => isKey(kind, qOf(el)))
+    if (!keys.length) keys = cand.filter((el) => isKey(kind, qOf(el), 1))
     return keys.map((k) => {
-      let el = k.parentElement
-      while (el.parentElement && el.parentElement !== box && box.contains(el.parentElement)
-        && keys.filter((x) => el.parentElement.contains(x)).length === 1) el = el.parentElement
+      let el = up(k)
+      while (el && up(el) && up(el) !== box && deepContains(box, up(el))
+        && keys.filter((x) => deepContains(up(el), x)).length === 1) el = up(el)
       return { key: k, el }
     })
   }
-  const inputsOf = (blk) => [...blk.el.querySelectorAll('input, textarea, select')].filter((x) => visible(x))
+  const inputsOf = (blk) => deepAll('input, textarea, select', blk.el).filter((x) => visible(x))
   function shows(box, e) {
     const k = norm(e.school || e.title || '')
     if (!k) return true
-    return norm(textOf(box)).includes(k) || [...box.querySelectorAll('input, textarea')].some((i) => norm(i.value) === k)
+    // (not the options of a list: a school list holds your school before you pick it)
+    return norm(plainText(box)).includes(k) || deepAll('input, textarea', box).some((i) => norm(i.value) === k)
   }
   function dateText(el, iso, q) {
     const [y, m] = String(iso).split('-')
@@ -712,8 +1028,9 @@ export async function fillPage(data, opts) {
     const ph = (el.getAttribute('placeholder') || '').toLowerCase().replace(/\s+/g, '')
     if (el.type === 'month') return m ? `${y}-${m}` : ''
     if (el.type === 'date') return m ? `${y}-${m}-01` : ''
-    if (/month/.test(q) && !/year/.test(q)) return m || ''
-    if (/^y{2,4}$/.test(ph) || (/year/.test(q) && !/month|date/.test(q)) || !m) return y
+    // a box for the month or the year alone ("MM" / "YYYY", "Start date year", Workday's spin boxes)
+    if (/^m{1,2}$/.test(ph) || (/\bmonth\b|\bmm\b/.test(q) && !/\byear\b|yyyy|\byy\b/.test(q))) return m || ''
+    if (/^y{2,4}$/.test(ph) || (/\byear\b|yyyy/.test(q) && !/\bmonth\b|\bmm\b/.test(q)) || !m) return ph === 'yy' ? y.slice(2) : y
     if (/^mm\/yy$/.test(ph)) return `${m}/${y.slice(2)}`
     if (/^yyyy[-/]mm$/.test(ph)) return `${y}-${m}`
     if (/^dd[-/]mm[-/]yyyy$/.test(ph)) return `01/${m}/${y}`
@@ -770,20 +1087,42 @@ export async function fillPage(data, opts) {
     if (!text) return false
     setValue(el, text)
     if (el.value.replace(/\s/g, '') === text) return true
+    // a month or year box that takes only typed keys (Workday)
+    if (text.length <= 4 && !el.value) {
+      await typeKeys(el, text)
+      if (el.value.replace(/\s/g, '') === text) return true
+    }
     return pickMonth(el, iso)
   }
   async function fillEntry(blk, e, kind, box) {
     const label = kind === 'education' ? 'Education' : 'Experience'
-    const fieldFor = (q) => { for (const [f, re] of ENTRY_FIELDS[kind]) if (re.test(q)) return f; return '' }
+    const fieldFor = (q) => {
+      // "University" alone is its own box; "School or University" / "College / University" is the school
+      if (kind === 'education' && /universit/.test(q) && !/school|college|institut/.test(q)) return 'university'
+      for (const [f, re] of ENTRY_FIELDS[kind]) if (re.test(q)) return f
+      return ''
+    }
     const els = inputsOf(blk)
     els.forEach((x) => { x.dataset.jrEntry = '1'; x.dataset.jrSeen = '1' })
     if (document.activeElement && !blk.el.contains(document.activeElement)) document.activeElement.blur?.()
-    const done = (el, q, f) => {
+    const GUESS_WHY = {
+      date: 'Job Radar guessed this from your graduation year: please check (set exact months in Apply kit)',
+      near: 'Job Radar picked the closest choice in this list: please check',
+    }
+    const done = (el, q, why = 'date') => {
       mark(el, '#1f8a4c', `${label}: ${q}`.slice(0, 80))
-      if (conf === 'guess') el.title = 'Job Radar guessed this from your graduation year: please check (set exact months in Apply kit)'
+      if (conf === 'guess') el.title = GUESS_WHY[why]
       result.filled.push({ label: `${label}: ${q}`.slice(0, 80), key: kind })
       conf = 'sure'
-      void f
+    }
+    const isDate = (f) => f === 'start' || f === 'end' || f === 'year'
+    const dateGuess = (f) => (e.guess || []).includes(f) || (f === 'year' && (e.guess || []).includes('end'))
+    // what a box of the block wants: other ways to say a degree or a field of study for lists
+    const wantsOf = (f, want) => (f === 'degree' ? degreeWants(want, e.level) : f === 'field' ? fieldWants(want) : { wants: [want], not: null })
+    const wantOf = (f, el) => {
+      if (f === 'year') return e.year || ''
+      if (f === 'university') return e.university || (el === blk.key ? e.school : '') // a block named by its university
+      return f ? e[f] || '' : ''
     }
     for (const el of els) {
       const type = (el.type || '').toLowerCase()
@@ -795,44 +1134,64 @@ export async function fillPage(data, opts) {
       }
       if (isCombo(el) || !emptyEl(el)) continue
       const f = fieldFor(qOf(el))
-      let want = f ? e[f] : ''
-      if (f === 'year') want = e.year || ''
+      let want = wantOf(f, el)
+      // a list of levels ("Graduation / Post Graduation") needs no degree name
+      if (!want && f === 'degree' && el.tagName === 'SELECT' && e.level) want = e.level
       if (!want) continue
-      conf = (e.guess || []).includes(f) || (f === 'year' && (e.guess || []).includes('end')) ? 'guess' : 'sure'
-      if (f === 'start' || f === 'end' || f === 'year') {
-        if (await setDate(el, String(want), q)) done(el, q, f)
+      conf = isDate(f) && dateGuess(f) ? 'guess' : 'sure'
+      if (isDate(f)) {
+        if (await setDate(el, String(want), q)) done(el, q)
         else { conf = 'sure'; result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(el, '#b7791f') }
         continue
       }
       if (el.tagName === 'SELECT') {
-        let best = null, score = 0
-        for (const o of el.options) { const sc = optionScore(o.text, want); if (sc > score && o.value !== '') { score = sc; best = o } }
-        if (best && score >= 60) { setValue(el, best.value); done(el, q, f) }
-        else { conf = 'sure'; result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(el, '#b7791f') }
+        const W = wantsOf(f, want)
+        const hit = bestOption([...el.options].filter((o) => o.value !== ''), W, (o) => o.text)
+        if (hit) {
+          if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
+          setValue(el, hit.item.value); done(el, q, 'near')
+        } else { conf = 'sure'; result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(el, '#b7791f') }
         continue
       }
       setValue(el, tmpl(String(want)))
-      done(el, q, f)
+      done(el, q)
     }
     // "I currently work here" drawn as a box of its own (role=checkbox)
-    for (const cb of blk.el.querySelectorAll('[role=checkbox]')) {
+    for (const cb of deepAll('[role=checkbox]', blk.el)) {
       const q = norm(ownLabel(cb) || textOf(cb.parentElement))
       if (CURRENT_RE.test(q) && !!e.current !== (cb.getAttribute('aria-checked') === 'true')) { press(cb); done(cb, q) }
     }
-    // custom dropdowns in the block (degree or school lists)
-    for (const ctrl of blk.el.querySelectorAll(CONTROL)) {
+    // custom dropdowns in the block (school, degree, field of study, month and year lists)
+    for (const ctrl of controlsIn(blk.el)) {
       if (!shown(ctrl) || filledText(ctrl)) continue
       const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
-      const q = ctrlQuestion(ctrl, inp)
-      const f = fieldFor(norm(q))
-      const want = f && !['start', 'end', 'year'].includes(f) ? e[f] : ''
-      if (!want) continue
-      const picked = await choose(ctrl, inp, want)
-      if (picked) { ctrl.dataset.jrFilled = picked; done(ctrl, q, f) }
-      else { result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(ctrl, '#b7791f') }
+      const q = norm(ctrlQuestion(ctrl, inp))
+      const f = fieldFor(q)
+      let W = null
+      conf = 'sure'
+      if (isDate(f)) {
+        const [y, m] = String(wantOf(f, ctrl)).split('-')
+        const monthBox = /\bmonth\b/.test(q) && !/\byear\b/.test(q)
+        if (monthBox && m) W = { wants: [MONTHS[+m - 1], String(+m), m] }
+        else if (!monthBox && y) W = { wants: [y] }
+        if (W && dateGuess(f)) conf = 'guess'
+      } else {
+        let want = wantOf(f, inp || ctrl)
+        if (!want && f === 'degree' && e.level) want = e.level
+        if (want) W = wantsOf(f, want)
+      }
+      if (!W) continue
+      pickedWay = 0
+      const picked = await choose(ctrl, inp, W)
+      if (picked) {
+        if (W.guessFrom && pickedWay >= W.guessFrom) conf = 'guess'
+        ctrl.dataset.jrFilled = picked
+        done(ctrl, q, isDate(f) ? 'date' : 'near')
+      } else { conf = 'sure'; result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(ctrl, '#b7791f') }
     }
     await sleep(100)
-    const missing = inputsOf(blk).filter((x) => isRequired(x) && x.type !== 'checkbox' && x.type !== 'radio' && emptyEl(x))
+    // (a dropdown's search box is empty once you pick: what counts is what it shows)
+    const missing = inputsOf(blk).filter((x) => isRequired(x) && x.type !== 'checkbox' && x.type !== 'radio' && !keyFilled(x))
     if (missing.length) {
       missing.forEach((x) => { mark(x, '#b7791f'); result.needs.push(`${label}: ${norm(describe(x).q)}`.slice(0, 80)) })
       return false // left open for you
@@ -863,14 +1222,14 @@ export async function fillPage(data, opts) {
       if (tried.has(id)) continue
       if (shows(sec.box, e)) { tried.add(id); continue }
       // an empty block already there (you pressed Add, or the form shows one): fill that one
-      let blk = blocksIn(sec.box, sec.kind).find((b) => emptyEl(b.key))
+      let blk = blocksIn(sec.box, sec.kind).find((b) => !keyFilled(b.key))
       if (!blk) {
         if (sec.btn.disabled || sec.btn.getAttribute('aria-disabled') === 'true' || !sec.btn.isConnected) break
         sec.btn.scrollIntoView({ block: 'center' })
         sec.btn.click()
         for (let t = 0; t < 15 && !blk; t++) {
           await sleep(200)
-          blk = blocksIn(sec.box, sec.kind).find((b) => emptyEl(b.key))
+          blk = blocksIn(sec.box, sec.kind).find((b) => !keyFilled(b.key))
         }
         if (!blk) break
       }
@@ -880,7 +1239,7 @@ export async function fillPage(data, opts) {
   }
 
   } finally { window.__jrFilling = false }
-  for (const el of document.querySelectorAll('input, textarea, select')) el.dataset.jrSeen = '1'
+  for (const el of deepAll('input, textarea, select')) el.dataset.jrSeen = '1'
   return result
 }
 

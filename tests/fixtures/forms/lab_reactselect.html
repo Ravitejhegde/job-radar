@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Software Engineer at Example Co</title><style>
+.select__control{display:flex;border:1px solid #999;min-height:28px;min-width:240px}
+.select__value-container{flex:1;position:relative}
+.select__menu{border:1px solid #999;background:#fff}
+.select__option{padding:3px;cursor:pointer}
+</style></head><body>
+<!-- Greenhouse job boards (2024+) style: react-select dropdowns (classNamePrefix "select").
+     The search box empties once you pick; what was picked shows as "select__single-value".
+     Education has School / Degree / Discipline lists, month lists and year boxes, and
+     "+ Add another". -->
+<form id="application-form" onsubmit="window.submitted=true;return false">
+ <div id="main"></div>
+ <div class="education--container"><h3 class="section-header">Education</h3>
+  <div class="blocks"></div>
+  <button type="button" class="add-another-button">+ Add another</button></div>
+ <button type="submit">Submit application</button>
+</form>
+<script>
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  const SCHOOLS = ['Indian Institute of Science', 'Test Institute of Technology', 'Test Degree College', 'Other']
+  const DEGREES = ['High School', "Bachelor's Degree", "Master's Degree", 'Master of Business Administration (M.B.A.)', 'Other']
+  const DISCIPLINES = ['Business', 'Computer Engineering', 'Computer Science', 'Information Technology', 'Other']
+  function text(id, label) {
+    const d = document.createElement('div'); d.className = 'field-wrapper'
+    d.innerHTML = `<label id="${id}-label" for="${id}">${label}</label><input id="${id}" name="${id}" type="text" aria-labelledby="${id}-label">`
+    return d
+  }
+  function pick(id, label, options, req) {
+    const d = document.createElement('div'); d.className = 'field-wrapper'
+    d.innerHTML = `<label id="${id}-label" for="${id}">${label}${req ? '*' : ''}</label>
+      <div class="select-shell"><div class="select__control"><div class="select__value-container">
+        <div class="select__placeholder">Select...</div>
+        <input id="${id}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-labelledby="${id}-label" ${req ? 'aria-required="true"' : ''}>
+      </div><div class="select__indicators"><span class="select__dropdown-indicator">v</span></div></div></div>
+      <input type="hidden" name="${id}">`
+    const ctrl = d.querySelector('.select__control'), inp = d.querySelector('input[role=combobox]'), hidden = d.querySelector('input[type=hidden]')
+    let menu = null
+    const close = () => { if (menu) { menu.remove(); menu = null; inp.setAttribute('aria-expanded', 'false') } }
+    const open = () => {
+      close()
+      menu = document.createElement('div'); menu.className = 'select__menu'; menu.setAttribute('role', 'listbox')
+      const t = inp.value.trim().toLowerCase()
+      for (const o of options.filter((x) => !t || x.toLowerCase().includes(t))) {
+        const op = document.createElement('div'); op.className = 'select__option'; op.setAttribute('role', 'option'); op.textContent = o
+        op.addEventListener('click', () => {
+          const vc = d.querySelector('.select__value-container')
+          vc.querySelector('.select__placeholder, .select__single-value')?.remove()
+          const sv = document.createElement('div'); sv.className = 'select__single-value'; sv.textContent = o
+          vc.insertBefore(sv, inp)
+          inp.value = ''; hidden.value = o; close()
+        })
+        menu.appendChild(op)
+      }
+      if (!menu.children.length) { const n = document.createElement('div'); n.textContent = 'No options'; menu.appendChild(n) }
+      d.querySelector('.select-shell').appendChild(menu); inp.setAttribute('aria-expanded', 'true')
+    }
+    ctrl.addEventListener('mousedown', () => { open(); inp.focus() })
+    inp.addEventListener('input', open)
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+    document.addEventListener('mousedown', (e) => { if (!d.contains(e.target)) close() })
+    return d
+  }
+  const main = document.getElementById('main')
+  main.append(text('first_name', 'First Name'), pick('question_303', 'Are you legally authorized to work in India?', ['Yes', 'No'], true),
+    pick('question_305', 'How did you hear about this job?', ['Company website', 'LinkedIn', 'Other'], true))
+  let n = 0
+  function block() {
+    const b = document.createElement('div'); b.className = 'education--form'
+    b.append(pick(`school--${n}`, 'School', SCHOOLS, true), pick(`degree--${n}`, 'Degree', DEGREES), pick(`discipline--${n}`, 'Discipline', DISCIPLINES),
+      pick(`start-month--${n}`, 'Start date month', MONTHS), text(`start-year--${n}`, 'Start date year'),
+      pick(`end-month--${n}`, 'End date month', MONTHS), text(`end-year--${n}`, 'End date year'))
+    document.querySelector('.education--container .blocks').appendChild(b)
+    n++
+  }
+  block()
+  document.querySelector('.add-another-button').addEventListener('click', block)
+</script>
+</body></html>
