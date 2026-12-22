@@ -17,10 +17,20 @@
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim()
   const txt = (el) => clean(el ? (el.innerText || el.textContent || '') : '')
   const meta = (n) => document.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content || ''
+  // cookie banners, consent pop-ups and site chrome are never the job
+  const NOISE = '[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],[id*="onetrust" i],[class*="gdpr" i],[aria-modal="true"],nav,footer'
+  const JUNK = /cookie|consent|privacy|we use|javascript|sign ?in|log ?in|page not found|access denied|just a moment|^loading|^untitled$|^(home|careers?|jobs?|apply|search)$/i
+  const isUrl = (t) => /^\s*(https?:\/\/|www\.)\S+$/.test(t) || (t.length > 40 && !/\s/.test(t))
+  const good = (t) => !!t && !JUNK.test(t) && !isUrl(t)
   const first = (sels) => {
     for (const s of sels || []) {
       try {
-        for (const el of document.querySelectorAll(s)) { const t = txt(el); if (t) return t }
+        for (const el of document.querySelectorAll(s)) {
+          const nz = el.closest(NOISE)
+          if (nz && nz !== document.body && nz !== document.documentElement) continue
+          const t = txt(el)
+          if (good(t)) return t
+        }
       } catch (e) { /* bad selector on this browser */ }
     }
     return ''
@@ -207,8 +217,27 @@
       if (!out.company && rule.companyFromHost) out.company = rule.companyFromHost(location.hostname)
     }
     const body = (document.body?.innerText || '').slice(0, 60000)
-    if (!out.title) out.title = first(['h1']) || meta('og:title') || document.title
-    if (!out.company) out.company = clean(meta('og:site_name')).replace(/\s*(careers?|jobs?)$/i, '') || companyFromHost()
+    // a title cut short ("AI/ML Trainee...") is swapped for a fuller one that starts the same
+    const cands = [out.title, first(['h1']), first(['h2']), meta('og:title'), meta('twitter:title'), document.title]
+      .map(clean).filter(good)
+    if (!good(out.title)) out.title = cands[0] || ''
+    if (/(\.\.\.|…)$/.test(out.title)) {
+      const stem = out.title.replace(/(\.\.\.|…)$/, '').trim().toLowerCase()
+      out.title = cands.find((c) => c.toLowerCase().startsWith(stem) && !/(\.\.\.|…)$/.test(c)) || out.title
+    }
+    if (!good(out.company)) out.company = ''
+    if (!out.company) {
+      try { // ?company=acmeP on SuccessFactors and similar portals
+        const qc = new URL(location.href).searchParams.get('company')
+        if (qc && /[a-z]{3}/i.test(qc)) out.company = qc.replace(/(?<=[a-z])(P\d*|T\d+)$/, '').replace(/[-_]+/g, ' ')
+      } catch (e) {}
+    }
+    if (!out.company) out.company = clean(meta('og:site_name')).replace(/\s*(careers?|jobs?)$/i, '')
+    if (!out.company) { // the company's logo in the page header ("Yash Technologies logo")
+      const img = [...document.querySelectorAll('header img[alt], [class*="logo" i] img[alt], img[class*="logo" i][alt], img[id*="logo" i][alt]')]
+        .map((i) => clean(i.alt).replace(/\s*(company\s+)?logo\s*$/i, '').replace(/^logo\s*(of\s*)?/i, '')).find((a) => a.length > 1 && a.length < 60 && good(a))
+      out.company = img || companyFromHost()
+    }
     if (!out.location) {
       const m = body.match(/(?:^|\n)\s*(?:job\s+)?locations?\s*[:\-]?\s*\n?\s*([^\n]{2,80})/i)
       if (m) out.location = clean(m[1])
@@ -299,6 +328,46 @@
     }
   }
 
+  // What you typed on the form (kept with the application; never passwords, IDs or bank data)
+  const NEVER = /password|aadhaa?r|\bpan\b|otp|captcha|bank|ifsc|account number|ssn|cvv|card number|passport/i
+  const qOf = (el) => clean(el.labels?.[0]?.innerText || el.getAttribute('aria-label') ||
+    (el.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.innerText || '').join(' ') ||
+    el.closest('fieldset')?.querySelector('legend')?.innerText ||
+    el.closest('[data-automation-id^=formField], .form-group, .field, .application-question, .question, li')?.querySelector('label, legend, [class*=label]')?.innerText ||
+    el.placeholder || el.name || '').replace(/\s*\*\s*$/, '').slice(0, 300)
+  function answers() {
+    const out = [], seen = new Set()
+    for (const el of fields()) {
+      if (el.type === 'password' || el.type === 'file') continue
+      const q = qOf(el)
+      if (!q || NEVER.test(q)) continue
+      let a = ''
+      if (el.type === 'radio' || el.type === 'checkbox') { if (!el.checked) continue; a = clean(el.labels?.[0]?.innerText || el.value || 'Yes') }
+      else if (el.tagName === 'SELECT') a = el.selectedIndex > 0 ? clean(el.options[el.selectedIndex].text) : ''
+      else a = clean(el.value)
+      if (!a || NEVER.test(a) || seen.has(q + '|' + a)) continue
+      seen.add(q + '|' + a)
+      out.push({ q, a: a.slice(0, 4000) })
+    }
+    return out.slice(0, 150)
+  }
+  const resumeFile = () => {
+    for (const el of document.querySelectorAll('input[type=file]')) {
+      const f = el.files?.[0]
+      if (f && /resume|cv|upload|attach|file/i.test((qOf(el) || '') + ' ' + el.name + ' ' + el.id + ' ' + f.name)) return f.name
+    }
+    return ''
+  }
+  // Next / Continue on multi-step forms: keep that step's answers for the final Submit
+  const NEXT = /^(next|continue|save (and|&) continue|review|review application|proceed|next step)$/i
+  document.addEventListener('click', (ev) => {
+    if (!ev.isTrusted || !enabled) return
+    const btn = ev.target.closest?.('button, input[type=submit], input[type=button], [role=button], a')
+    if (!btn || !NEXT.test(clean(btn.innerText || btn.value || '').slice(0, 40))) return
+    const a = answers(), rf = resumeFile()
+    if (a.length || rf) send({ type: 'jr-t-answers', answers: a, resume_file: rf })
+  }, true)
+
   document.addEventListener('click', (ev) => {
     if (!ev.isTrusted || !enabled) return
     const btn = ev.target.closest?.('button, input[type=submit], input[type=button], [role=button], a')
@@ -312,13 +381,13 @@
     if (weak && nf < 2 && !rule?.oneClick) return // an "Apply" that only opens a form
     lastClick = Date.now()
     const before = snapshot()
-    send({ type: 'jr-t-submit', page: location.href, strong, job: TOP ? extract() : null })
+    send({ type: 'jr-t-submit', page: location.href, strong, job: TOP ? extract() : null, answers: answers(), resume_file: resumeFile() })
     watchThanks(before, strong)
   }, true)
   document.addEventListener('submit', (ev) => {
     if (!ev.isTrusted || !enabled || fields().length < 3 || Date.now() - lastClick < 1500) return
     const before = snapshot()
-    send({ type: 'jr-t-submit', page: location.href, strong: false, job: TOP ? extract() : null })
+    send({ type: 'jr-t-submit', page: location.href, strong: false, job: TOP ? extract() : null, answers: answers(), resume_file: resumeFile() })
     watchThanks(before, false)
   }, true)
 
@@ -347,7 +416,9 @@
     sh.querySelector('.t').textContent = msg.queued ? 'Job Radar is not running: kept, will save when it starts'
       : msg.already ? 'Already in Job Radar as Applied' : 'Saved to Job Radar: Applied ✓'
     sh.querySelector('.s').textContent = [msg.title, msg.company].filter(Boolean).join(' at ') +
-      (msg.confirmed ? '' : ' (no "application sent" message seen: please check)')
+      (msg.confirmed ? '' : ' (no "application sent" message seen: please check)') +
+      (msg.match_pct != null ? ` · skills match ${msg.match_pct}%` : '') +
+      (msg.missing?.length ? ` · missing: ${msg.missing.join(', ')}` : '')
     const u = sh.querySelector('.u')
     if (msg.already || msg.queued || !msg.app_id) u.remove()
     else u.onclick = async () => {

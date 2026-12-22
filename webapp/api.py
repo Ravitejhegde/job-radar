@@ -825,6 +825,10 @@ def _apps():
         if not m.get("apps_imported"):
             apps_mod.import_entries(con, read_entries(Paths.status))
             home_mod.save_meta(Paths.home, {"apps_imported": datetime.now().isoformat()})
+        if m.get("apps_cleaned") != "v6.28":  # once: tidy rows saved by older versions
+            with contextlib.suppress(Exception):
+                apps_mod.repair(con, _profile_skills(), _resume_skills)
+            home_mod.save_meta(Paths.home, {"apps_cleaned": "v6.28"})
         yield con
     finally:
         con.close()
@@ -1308,6 +1312,7 @@ class TrackIn(BaseModel):
     posted: str = ""
     confirmed: bool = True  # False: Submit was pressed but no thank-you page was seen
     answers: list[dict[str, str]] = []
+    resume_file: str = ""  # the file name the form had attached
 
 
 def _job_id_for(url: str) -> int | None:
@@ -1324,10 +1329,61 @@ def _job_id_for(url: str) -> int | None:
     return None
 
 
+def _profile_skills() -> list[str]:
+    prof = load_profile(Paths.profile)
+    return [s.lower() for s in (prof.career.skills.all() if prof else [])]
+
+
+def _resume_skills(name: str) -> list[str]:
+    """Skills in the resume you sent, by its name in your Apply kit or the file name the form
+    showed (read from the PDF/DOCX once, then cached)."""
+    from radar import appclean
+
+    if not name:
+        return []
+    key = re.sub(r"[^a-z0-9]", "", Path(name).stem.lower())
+    with contextlib.suppress(Exception):
+        idx = kit_mod.load_resumes(Paths.data)
+        for r in idx.resumes:
+            names = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in (r.name, Path(r.filename).stem)}
+            if key and (key in names or any(key in n or n in key for n in names if len(n) > 3)):
+                return appclean.resume_skills(kit_mod.resume_dir(Paths.data) / r.filename)
+    return []
+
+
+def _resume_name(file_name: str) -> str:
+    """The Apply kit name of the resume a form had attached (or the file name itself)."""
+    if not file_name:
+        return ""
+    key = re.sub(r"[^a-z0-9]", "", Path(file_name).stem.lower())
+    with contextlib.suppress(Exception):
+        for r in kit_mod.load_resumes(Paths.data).resumes:
+            if re.sub(r"[^a-z0-9]", "", Path(r.filename).stem.lower()) == key:
+                return r.name
+    return file_name[:120]
+
+
+def _skill_fields(details: dict[str, Any], answers: list[dict[str, str]]) -> dict[str, Any]:
+    """skills_required / _resume / _form / _matched for one application."""
+    jd = details.get("jd") or ""
+    need = details.get("skills_required") or (
+        apps_mod.skills_in(f"{details.get('title', '')}\n{jd}") if jd else [])
+    form_text = " \n".join(f"{a.get('q', '')}: {a.get('a', '')}" for a in answers or [])
+    form = apps_mod.skills_in(form_text) if form_text else []
+    res = _resume_skills(details.get("resume") or "")
+    have = set(_profile_skills()) | set(form) | set(res)
+    return {"skills_required": need, "skills_form": form, "skills_resume": res,
+            "skills_matched": [s for s in need if s in have]}
+
+
 @app.post("/api/apply/track")
 def apply_track(body: TrackIn) -> dict[str, Any]:
     """Saves an application the extension saw you submit on any job site (LinkedIn, Naukri,
-    Indeed, company career pages...). Only what the page showed; nothing is sent out."""
+    Indeed, company career pages...). Only what the page showed; nothing is sent out.
+    Titles, companies and places are cleaned (no links, cookie text or server names) and the
+    skills the job asks for are compared with your resume and what you typed on the form."""
+    from radar import appclean
+
     url = body.url or body.page_url
     if not url.startswith(("http://", "https://")):
         raise HTTPException(400, "a job link is needed")
@@ -1335,26 +1391,29 @@ def apply_track(body: TrackIn) -> dict[str, Any]:
     details: dict[str, Any] = {}
     if job_id:
         details = _job_details(job_id, body.company)
-    for k in ("company", "title", "location", "salary", "experience", "work_mode", "jd"):
+    for k in ("company", "title", "location", "salary", "experience", "work_mode", "jd",
+              "posted"):
         v = (getattr(body, k) or "").strip()
         if v and not details.get(k):
             details[k] = v[:30000] if k == "jd" else v[:300]
     if not details.get("company") and not details.get("title"):
         raise HTTPException(400, "could not read the job title or company from the page")
-    if body.jd and not details.get("skills_required"):
-        need = apps_mod.skills_in(f"{details.get('title', '')} {body.jd}")
-        prof = load_profile(Paths.profile)
-        mine = {s.lower() for s in (prof.career.skills.all() if prof else [])}
-        details["skills_required"] = need
-        details["skills_matched"] = [x for x in need if x in mine]
+    details = appclean.tidy(details, url)
+    if not details.get("company") and not details.get("title"):
+        raise HTTPException(400, "could not read the job title or company from the page")
     if not details.get("salary") and body.jd:
         details["salary"] = apps_mod.salary_in(body.jd)
     if body.site:
         details["source"] = details.get("source") or body.site
-    with contextlib.suppress(Exception):  # which resume you probably sent
-        sug = kit_mod.suggest_resume(details.get("company", ""), details.get("jd", ""), Paths.data)
-        if sug.get("resume"):
-            details.setdefault("resume", sug["resume"]["name"])
+    if body.resume_file:
+        details["resume"] = _resume_name(body.resume_file)
+    else:
+        with contextlib.suppress(Exception):  # which resume you probably sent
+            sug = kit_mod.suggest_resume(details.get("company", ""), details.get("jd", ""),
+                                         Paths.data)
+            if sug.get("resume"):
+                details.setdefault("resume", sug["resume"]["name"])
+    details.update(_skill_fields(details, body.answers))
     note = (f"Saved by the extension on {body.site or _host(url)}"
             + ("" if body.confirmed else " (Submit pressed, no thank-you page seen: please check)"))
     with _apps() as con:
@@ -1371,7 +1430,18 @@ def apply_track(body: TrackIn) -> dict[str, Any]:
     BUS.publish({"type": "applications_changed"})
     return {"ok": True, "app_id": row["id"], "company": row["company"], "title": row["title"],
             "created": before is None, "before": before["status"] if before else None,
-            "already": bool(before and before["status"] == "applied"), "answers_saved": n}
+            "already": bool(before and before["status"] == "applied"), "answers_saved": n,
+            "match_pct": row.get("match_pct"),
+            "missing": [row["skill_labels"].get(x, x) for x in row.get("skills_missing", [])[:6]]}
+
+
+@app.post("/api/applications/repair")
+def repair_applications() -> dict[str, Any]:
+    """Tidy every saved application again (titles, companies, places, skills)."""
+    with _apps() as con:
+        n = apps_mod.repair(con, _profile_skills(), _resume_skills)
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True, "changed": n}
 
 
 class UndoIn(BaseModel):

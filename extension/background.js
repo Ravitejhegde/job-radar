@@ -96,7 +96,7 @@ async function stepOn(tabId, res, go) {
 
 chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(
   ['intent:' + tabId, 'pressed:' + tabId, 'next:' + tabId, 'submitted:' + tabId, 'answers:' + tabId,
-    'seen:' + tabId, 'tpend:' + tabId]))
+    'seen:' + tabId, 'tpend:' + tabId, 'tans:' + tabId]))
 
 async function openNext(tabId, it) {
   const skip = (await sget('queueSkip')) || []
@@ -166,6 +166,12 @@ function fillBlanks(a, b) {
   return out
 }
 const k2 = (s) => (s || '').length
+// answers from several steps / frames: the latest answer to a question wins
+function mergeAnswers(a, b) {
+  const m = new Map()
+  for (const x of [...(a || []), ...(b || [])]) if (x?.q && x?.a) m.set(x.q, x)
+  return [...m.values()].slice(-150)
+}
 
 // The job this application is for: the page itself when it clearly shows one job, otherwise
 // the job you were looking at in this tab (or in the tab that opened it).
@@ -199,12 +205,12 @@ async function saveTracked(tabId, pend, msg) {
   const key = 'tsaved:' + (job.url || pend.page)
   if (await sget(key)) return
   await sset(key, Date.now())
-  await chrome.storage.session.remove('tpend:' + tabId)
+  await chrome.storage.session.remove(['tpend:' + tabId, 'tans:' + tabId])
   const body = {
     url: job.url || pend.page, page_url: msg.page || pend.page, company: job.company || '', title: job.title || '',
     location: job.location || '', salary: job.salary || '', experience: job.experience || '',
     work_mode: job.work_mode || '', jd: job.jd || '', site: job.site || '', posted: job.posted || '',
-    confirmed: !!msg.confirmed,
+    confirmed: !!msg.confirmed, answers: (pend.answers || []).slice(-150), resume_file: pend.resume_file || '',
   }
   let r = null, queued = false
   try { r = await api('/api/apply/track', body); flushQueue().catch(() => {}) } catch (e) {
@@ -217,6 +223,7 @@ async function saveTracked(tabId, pend, msg) {
   chrome.tabs.sendMessage(tabId, {
     type: 'jr-t-saved', title: body.title, company: body.company, confirmed: body.confirmed, queued,
     app_id: r?.app_id, created: r?.created, before: r?.before, already: r?.already,
+    match_pct: r?.match_pct, missing: r?.missing || [],
   }, { frameId: 0 }).catch(() => {})
 }
 
@@ -233,12 +240,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await sset('seen:' + tabId, { job: msg.job, at: Date.now() })
       return null
     }
+    if (msg.type === 'jr-t-answers') { // a Next / Continue step of a multi-page form
+      const prev = await sget('tans:' + tabId)
+      const keep = prev && Date.now() - prev.at < PEND_MS ? prev : { answers: [], resume_file: '' }
+      await sset('tans:' + tabId, { at: Date.now(), answers: mergeAnswers(keep.answers, msg.answers), resume_file: msg.resume_file || keep.resume_file })
+      return null
+    }
     if (msg.type === 'jr-t-submit') {
       const job = await pickJob(tabId, msg.job)
       const old = await sget('tpend:' + tabId)
+      const steps = await sget('tans:' + tabId)
+      const earlier = steps && Date.now() - steps.at < PEND_MS ? steps : { answers: [], resume_file: '' }
       await sset('tpend:' + tabId, {
         job: job || old?.job || null, at: Date.now(), page: msg.page,
         strong: !!msg.strong || !!old?.strong,
+        answers: mergeAnswers(mergeAnswers(earlier.answers, old?.answers), msg.answers),
+        resume_file: msg.resume_file || old?.resume_file || earlier.resume_file || '',
       })
       return null
     }

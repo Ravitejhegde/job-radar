@@ -18,6 +18,16 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.10.0 (Job Radar v6.28)
+
+- **Clean application history.** Jobs saved from any site get a real role name and company: no
+  links, cookie-banner text or server names like "career5" as titles; "(37847)", "| LinkedIn",
+  "- Apna" and "..." are removed; places read "Bengaluru, Karnataka, India".
+- **Your skills are kept with each application.** What you typed on the form (on every step of a
+  multi-page form) and the resume file you attached are saved, and their skills are compared
+  with the skills the job description asks for. The "Saved" note shows your match and what is
+  missing. Passwords, OTPs, Aadhaar, PAN and bank details are never kept.
+
 ## New in 1.9.0 (Job Radar v6.27): tested on many more kinds of forms
 
 After updating, open `chrome://extensions` and press the reload arrow on Job Radar Autofill.

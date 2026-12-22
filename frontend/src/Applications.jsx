@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { CalendarCheck, Clock, Copy, Download, KanbanSquare, Mail, MessageSquareReply, Plus, Send, Table2, Trash2 } from 'lucide-react'
+import { BadgeCheck, Briefcase, CalendarCheck, Clock, Copy, Download, ExternalLink, FileText, IndianRupee, KanbanSquare, List, Mail, MapPin, MessageSquareReply, Pencil, Plus, Send, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import './applications.css'
 import { del, get, patch, post } from './api.js'
 import { ApplyLink, Field, Kpi, useOnEvent, usePersist } from './ui.jsx'
 
@@ -39,15 +40,70 @@ function AddForm({ statuses, onDone, onCancel }) {
   )
 }
 
+const STEPS = ['saved', 'applied', 'assessment', 'interview', 'offer']
+const AV_COLORS = ['#2f6fde', '#12804a', '#b25e09', '#7c3aed', '#c0352b', '#0e7490', '#be185d']
+export function Avatar({ name, size = 38 }) {
+  const n = (name || '?').trim()
+  const c = AV_COLORS[[...n].reduce((h, ch) => h + ch.charCodeAt(0), 0) % AV_COLORS.length]
+  return <span className="app-avatar" style={{ width: size, height: size, background: c, fontSize: size * 0.42 }}>{n[0]?.toUpperCase() || '?'}</span>
+}
+const lab = (a, s) => a.skill_labels?.[s] || s
+
+// Matched / missing / extra skills, with where they came from.
+function SkillsCard({ a }) {
+  const need = a.skills_required || []
+  const shown = [...(a.skills_resume || []), ...(a.skills_form || [])]
+  if (!need.length && !shown.length) {
+    return <div className="app-card"><h3><Sparkles size={15} /> Skills</h3><p className="muted small">The job description was not saved for this one, so its skills are not known. Paste it with Edit to see your match.</p></div>
+  }
+  const pct = a.match_pct
+  const tone = pct == null ? '' : pct >= 70 ? 'good' : pct >= 40 ? 'warn' : 'bad'
+  return (
+    <div className="app-card">
+      <div className="skills-head">
+        <h3><Sparkles size={15} /> Skills</h3>
+        {pct != null && <div className={'match ' + tone}><div className="match-track"><div style={{ width: pct + '%' }} /></div><b>{pct}%</b><span className="muted small">match</span></div>}
+      </div>
+      {need.length > 0 && <>
+        <div className="skill-group">
+          <div className="skill-label">The job needs, and you have <span className="count">{a.skills_have.length}</span></div>
+          <div className="chips">{a.skills_have.length ? a.skills_have.map((s) => <span key={s} className="chip have">✓ {lab(a, s)}</span>) : <span className="muted small">None of them</span>}</div>
+        </div>
+        <div className="skill-group">
+          <div className="skill-label">The job needs, not in your resume or answers <span className="count">{a.skills_missing.length}</span></div>
+          <div className="chips">{a.skills_missing.length ? a.skills_missing.map((s) => <span key={s} className="chip miss">{lab(a, s)}</span>) : <span className="muted small">Nothing missing</span>}</div>
+          {a.skills_missing.length > 0 && <p className="hint">Know any of these? Add them to your resume so the next form matches better.</p>}
+        </div>
+      </>}
+      {a.skills_extra?.length > 0 && (
+        <div className="skill-group">
+          <div className="skill-label">You also showed <span className="count">{a.skills_extra.length}</span></div>
+          <div className="chips">{a.skills_extra.map((s) => <span key={s} className="chip extra">{lab(a, s)}</span>)}</div>
+        </div>
+      )}
+      <div className="skill-src">
+        <span><FileText size={13} /> Resume{a.resume ? ` (${a.resume})` : ''}: {a.skills_resume?.length ? a.skills_resume.map((s) => lab(a, s)).join(', ') : 'not read'}</span>
+        <span><Pencil size={13} /> Your form answers: {a.skills_form?.length ? a.skills_form.map((s) => lab(a, s)).join(', ') : 'no skills typed'}</span>
+      </div>
+    </div>
+  )
+}
+
+function Fact({ icon: Icon, label, value }) {
+  return <div className="fact"><span className="fact-k">{Icon && <Icon size={13} />} {label}</span><span className={'fact-v' + (value ? '' : ' fact-none')}>{value || 'Not given'}</span></div>
+}
+
 function Detail({ id, statuses, onClose, onChanged }) {
   const [a, setA] = useState(null)
   const [edit, setEdit] = useState({})
+  const [editing, setEditing] = useState(false)
   const [note, setNote] = useState('')
   const [showJd, setShowJd] = useState(false)
   const [saved, setSaved] = useState('')
   const load = useCallback(() => get(`/api/applications/${id}`).then((x) => { setA(x); setEdit({}) }), [id])
   useEffect(() => { load() }, [load])
-  if (!a) return <div className="drawer"><div className="spinner" /></div>
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose])
+  if (!a) return <div className="drawer app-drawer"><div className="spinner" /></div>
   const v = (k) => (k in edit ? edit[k] : a[k] ?? '')
   const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.value })
   const save = async (extra = {}) => {
@@ -55,80 +111,171 @@ function Detail({ id, statuses, onClose, onChanged }) {
     if (note) body.note = note
     const r = await patch(`/api/applications/${id}`, body)
     setA(r); setEdit({}); setNote(''); setSaved('Saved'); setTimeout(() => setSaved(''), 2000)
+    if (!extra.status) setEditing(false)
     onChanged()
   }
   const remove = async () => {
-    if (!window.confirm(`Delete ${a.title || a.url} from your history? This cannot be undone.`)) return
+    if (!window.confirm(`Delete ${a.title || a.company || 'this application'} from your history? This cannot be undone.`)) return
     await del(`/api/applications/${id}`); onChanged(); onClose()
   }
   const dirty = Object.keys(edit).length > 0
+  const stepAt = STEPS.indexOf(a.status)
+  const closed = !STEPS.includes(a.status)
+  const host = (() => { try { return new URL(a.url).hostname.replace(/^www\./, '') } catch (e) { return '' } })()
   return (
-    <div className="drawer app-detail">
-      <button className="close" onClick={onClose}>×</button>
-      <h2>{a.title || 'Untitled role'}</h2>
-      <p className="sub">{a.company}{a.location && ` · ${a.location}`}{a.work_mode && ` · ${a.work_mode}`}{a.source && ` · via ${a.source}`}</p>
-      <div className="row">
-        {a.status === 'saved'
-          ? <ApplyLink url={a.url} jobId={a.job_id} appId={a.id} company={a.company} title={a.title}>Apply (autofill)</ApplyLink>
-          : <a className="button primary" href={a.url} target="_blank" rel="noreferrer">Open job</a>}
-        {a.portal_url && <a className="button" href={a.portal_url} target="_blank" rel="noreferrer">Application status page</a>}
-        <StatusPill s={a.status} label={a.label} />
-        {a.days !== null && a.applied_on && <span className="muted small">{a.days} days since you applied</span>}
-      </div>
-
-      <div className="card inset">
-        <h3>Move to a new stage</h3>
-        <div className="stage-row">
-          {statuses.map((s) => (
-            <button key={s.id} className={a.status === s.id ? 'on' : ''} onClick={() => save({ status: s.id })}>{s.label}</button>
-          ))}
+    <>
+      <div className="drawer-scrim" onClick={onClose} />
+      <div className="drawer app-drawer">
+        <button className="close" onClick={onClose} title="Close (Esc)">×</button>
+        <div className="app-hero">
+          <Avatar name={a.company || a.title} size={48} />
+          <div className="app-hero-text">
+            <h2 className={a.title ? '' : 'missing'}>{a.title || 'Role name not read from the page'}</h2>
+            <div className="app-hero-sub">
+              <b className={a.company ? '' : 'missing'}>{a.company || 'Company not known'}</b>
+              {a.source && <span className="src-chip">via {a.source}</span>}
+              <StatusPill s={a.status} label={a.label} />
+            </div>
+            {(!a.title || !a.company) && <button className="link-btn" onClick={() => setEditing(true)}><Pencil size={13} /> Add the missing {!a.title ? 'role' : 'company'}</button>}
+          </div>
         </div>
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for this step (e.g. 'HR call on Monday 11 AM')" />
-      </div>
 
-      <div className="form-grid">
-        <Field label="Company"><input value={v('company')} onChange={set('company')} /></Field>
-        <Field label="Role"><input value={v('title')} onChange={set('title')} /></Field>
-        <Field label="Applied on"><input type="date" value={v('applied_on').slice(0, 10)} onChange={set('applied_on')} /></Field>
-        <Field label="Last date to apply"><input type="date" value={v('deadline').slice(0, 10)} onChange={set('deadline')} /></Field>
-        <Field label="Next step on"><input type="date" value={v('next_action').slice(0, 10)} onChange={set('next_action')} /></Field>
-        <Field label="Next step"><input value={v('next_action_note')} onChange={set('next_action_note')} placeholder="Follow up, prepare for test…" /></Field>
-        <Field label="Location"><input value={v('location')} onChange={set('location')} /></Field>
-        <Field label="Salary"><input value={v('salary')} onChange={set('salary')} /></Field>
-        <Field label="Resume sent"><input value={v('resume')} onChange={set('resume')} /></Field>
-        <Field label="Experience asked"><input value={v('experience')} onChange={set('experience')} /></Field>
-        <Field label="Contact (recruiter / HR)"><input value={v('contact')} onChange={set('contact')} /></Field>
-        <Field label="Referral"><input value={v('referral')} onChange={set('referral')} /></Field>
-      </div>
-      <Field label="Application status page"><input value={v('portal_url')} onChange={set('portal_url')} placeholder="Candidate portal link, to check your status later" /></Field>
-      <Field label="Notes"><textarea rows={3} value={v('notes')} onChange={set('notes')} /></Field>
-      <div className="row">
-        <button className="primary" disabled={!dirty} onClick={() => save()}>Save changes</button>
-        {saved && <span className="note">{saved}</span>}
-      </div>
+        <div className="app-actions">
+          {a.status === 'saved'
+            ? <ApplyLink url={a.url} jobId={a.job_id} appId={a.id} company={a.company} title={a.title} className="primary">Apply (autofill)</ApplyLink>
+            : <a className="button primary" href={a.url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open job{host && <span className="muted-on"> · {host}</span>}</a>}
+          {a.portal_url && <a className="button" href={a.portal_url} target="_blank" rel="noreferrer">Application status page</a>}
+          {a.days !== null && a.applied_on && <span className="muted small">Applied {a.applied_on.slice(0, 10)} · {a.days === 0 ? 'today' : `${a.days} days ago`}</span>}
+        </div>
 
-      <h3>Skills the job asked for</h3>
-      <div className="why">
-        {a.skills_required.length === 0 && <span className="muted">Not known</span>}
-        {a.skills_required.map((s) => <span key={s} className={'pill ' + (a.skills_matched.includes(s) ? 'good' : 'neutral')}>{a.skills_matched.includes(s) ? '✓ ' : ''}{s}</span>)}
+        <div className="app-card">
+          <h3>Stage</h3>
+          <div className="stepper">
+            {STEPS.map((s, i) => {
+              const st = statuses.find((x) => x.id === s)
+              return (
+                <button key={s} className={'step' + (i < stepAt && !closed ? ' done' : '') + (s === a.status ? ' on' : '')} onClick={() => save({ status: s })}>
+                  <span className="dot">{i < stepAt && !closed ? '✓' : i + 1}</span>{st?.label || s}
+                </button>
+              )
+            })}
+          </div>
+          <div className="stage-more">
+            {statuses.filter((x) => !STEPS.includes(x.id)).map((x) => (
+              <button key={x.id} className={'ghost small' + (a.status === x.id ? ' on' : '')} onClick={() => save({ status: x.id })}>{x.label}</button>
+            ))}
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for this step (e.g. HR call Monday 11 AM)" />
+          </div>
+          {a.open && (
+            <div className="next-step">
+              <CalendarCheck size={15} />
+              <input type="date" value={v('next_action').slice(0, 10)} onChange={set('next_action')} />
+              <input value={v('next_action_note')} onChange={set('next_action_note')} placeholder="Next step: follow up, prepare for test…" />
+              {(('next_action' in edit) || ('next_action_note' in edit)) && <button className="primary small" onClick={() => save()}>Save</button>}
+            </div>
+          )}
+        </div>
+
+        <SkillsCard a={a} />
+
+        <div className="app-card">
+          <div className="skills-head">
+            <h3><Briefcase size={15} /> Job details</h3>
+            <button className="ghost small" onClick={() => setEditing(!editing)}><Pencil size={13} /> {editing ? 'Close editing' : 'Edit'}</button>
+          </div>
+          {!editing ? (
+            <div className="facts">
+              <Fact icon={MapPin} label="Location" value={a.location} />
+              <Fact icon={IndianRupee} label="Salary" value={a.salary} />
+              <Fact icon={BadgeCheck} label="Experience asked" value={a.experience} />
+              <Fact label="Work mode" value={a.work_mode} />
+              <Fact icon={FileText} label="Resume sent" value={a.resume} />
+              <Fact label="Posted on" value={a.posted} />
+              <Fact label="Last date to apply" value={a.deadline} />
+              <Fact label="Recruiter / HR" value={a.contact} />
+              <Fact label="Referral" value={a.referral} />
+              {a.notes && <div className="fact wide"><span className="fact-k">Notes</span><span className="fact-v notes">{a.notes}</span></div>}
+            </div>
+          ) : (
+            <>
+              <div className="form-grid">
+                <Field label="Role"><input value={v('title')} onChange={set('title')} /></Field>
+                <Field label="Company"><input value={v('company')} onChange={set('company')} /></Field>
+                <Field label="Location"><input value={v('location')} onChange={set('location')} /></Field>
+                <Field label="Salary"><input value={v('salary')} onChange={set('salary')} /></Field>
+                <Field label="Experience asked"><input value={v('experience')} onChange={set('experience')} /></Field>
+                <Field label="Work mode"><input value={v('work_mode')} onChange={set('work_mode')} placeholder="Office, Hybrid, Remote" /></Field>
+                <Field label="Resume sent"><input value={v('resume')} onChange={set('resume')} /></Field>
+                <Field label="Applied on"><input type="date" value={v('applied_on').slice(0, 10)} onChange={set('applied_on')} /></Field>
+                <Field label="Last date to apply"><input type="date" value={v('deadline').slice(0, 10)} onChange={set('deadline')} /></Field>
+                <Field label="Recruiter / HR"><input value={v('contact')} onChange={set('contact')} /></Field>
+                <Field label="Referral"><input value={v('referral')} onChange={set('referral')} /></Field>
+                <Field label="Application status page"><input value={v('portal_url')} onChange={set('portal_url')} placeholder="Candidate portal link" /></Field>
+              </div>
+              <Field label="Notes"><textarea rows={3} value={v('notes')} onChange={set('notes')} /></Field>
+              <div className="row">
+                <button className="primary" disabled={!dirty} onClick={() => save()}>Save changes</button>
+                <button onClick={() => { setEdit({}); setEditing(false) }}>Cancel</button>
+                {saved && <span className="note">{saved}</span>}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="app-card">
+          <h3>Timeline</h3>
+          <ol className="timeline">
+            {a.events.map((e, i) => (
+              <li key={i}><StatusPill s={e.status} label={e.label} /> <span className="muted small">{e.at.replace('T', ' ').slice(0, 16)}</span>{e.note && <div className="small">{e.note}</div>}</li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="app-card"><Extras id={id} /></div>
+        {a.jd && (
+          <div className="app-card">
+            <div className="skills-head"><h3><FileText size={15} /> Job description (as it was when you applied)</h3>
+              <button className="ghost small" onClick={() => setShowJd(!showJd)}>{showJd ? 'Hide' : 'Show'}</button></div>
+            {showJd ? <div className="jd">{a.jd}</div> : <p className="muted small clamp">{a.jd.slice(0, 260)}…</p>}
+          </div>
+        )}
+        <button className="danger ghost" onClick={remove}><Trash2 size={14} /> Delete from history</button>
       </div>
+    </>
+  )
+}
 
-      <h3>Timeline</h3>
-      <ol className="timeline">
-        {a.events.map((e, i) => (
-          <li key={i}><StatusPill s={e.status} label={e.label} /> <span className="muted small">{e.at.replace('T', ' ').slice(0, 16)}</span>{e.note && <div>{e.note}</div>}</li>
-        ))}
-      </ol>
-
-      <Extras id={id} />
-      {a.jd && (
-        <>
-          <button className="ghost" onClick={() => setShowJd(!showJd)}>{showJd ? 'Hide' : 'Show'} the job description as it was when you applied</button>
-          {showJd && <div className="jd">{a.jd}</div>}
-        </>
-      )}
-      <hr />
-      <button className="danger ghost" onClick={remove}><Trash2 size={14} /> Delete from history</button>
+// One application in the list: who, what stage, how well your skills match.
+function AppRow({ r, onOpen }) {
+  const today = new Date().toISOString().slice(0, 10)
+  const due = r.open && r.next_action && r.next_action <= today
+  const pct = r.match_pct
+  const tone = pct == null ? '' : pct >= 70 ? 'good' : pct >= 40 ? 'warn' : 'bad'
+  return (
+    <div className="app-row" onClick={() => onOpen(r.id)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(r.id) }}>
+      <Avatar name={r.company || r.title} />
+      <div className="app-main">
+        <div className={'app-title' + (r.title ? '' : ' missing')}>{r.title || 'Role not read: open to add it'}</div>
+        <div className="app-meta">
+          <span className={r.company ? '' : 'missing'}>{r.company || 'Company not known'}</span>
+          {r.location && <span><MapPin size={12} /> {r.location}</span>}
+          {r.salary && <span><IndianRupee size={12} /> {r.salary}</span>}
+          {r.source && <span className="src-chip">{r.source}</span>}
+        </div>
+        {(r.skills_required?.length > 0) && (
+          <div className="chips small-chips">
+            {r.skills_have.slice(0, 4).map((s) => <span key={s} className="chip have">✓ {lab(r, s)}</span>)}
+            {r.skills_missing.slice(0, 3).map((s) => <span key={s} className="chip miss">{lab(r, s)}</span>)}
+            {r.skills_required.length > 7 && <span className="muted small">+{r.skills_required.length - 7}</span>}
+          </div>
+        )}
+      </div>
+      <div className="app-side">
+        <StatusPill s={r.status} label={r.label} />
+        <div className="muted small">{r.applied_on ? (r.days === 0 ? 'Applied today' : `Applied ${r.days}d ago`) : 'Not applied yet'}</div>
+        {pct != null && <div className={'match mini ' + tone}><div className="match-track"><div style={{ width: pct + '%' }} /></div><b>{pct}%</b></div>}
+        {r.open && r.next_action && <div className={'small ' + (due ? 'urgent' : 'muted')}><Clock size={12} /> {r.next_action.slice(5, 10).split('-').reverse().join('/')} {r.next_action_note}</div>}
+      </div>
     </div>
   )
 }
@@ -224,7 +371,7 @@ function Board({ rows, statuses, open, move }) {
             <div className="board-head"><StatusPill s={col} label={label[col]} /><span className="muted">{items.length}</span></div>
             {items.map((r) => (
               <div key={r.id} className="board-card" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', String(r.id))} onClick={() => open(r.id)}>
-                <b>{r.title || r.url}</b>
+                <b>{r.title || 'Role not read'}</b>
                 <div className="muted small">{r.company}</div>
                 <div className="muted small">{r.applied_on ? `Applied ${r.applied_on.slice(0, 10)}` : 'Not applied yet'}{r.next_action && r.open ? ` · next ${r.next_action.slice(5, 10)}` : ''}</div>
               </div>
@@ -244,6 +391,12 @@ export default function Applications() {
   const [view, setView] = usePersist('apps.view', 'table')
   const [openId, setOpenId] = useState(null)
   const [adding, setAdding] = useState(false)
+  const [tidied, setTidied] = useState('')
+  const tidy = async () => {
+    setTidied('Tidying…')
+    try { const r = await post('/api/applications/repair', {}); setTidied(`Fixed ${r.changed}`) } catch (e) { setTidied('Failed') }
+    setTimeout(() => setTidied(''), 3000); load()
+  }
   const load = useCallback(() => {
     const p = new URLSearchParams({ q, status: view === 'board' ? '' : status, sort })
     return get('/api/applications?' + p).then(setData)
@@ -278,10 +431,11 @@ export default function Applications() {
           <option value="company">Company A-Z</option>
         </select>
         <div className="segmented small-seg">
-          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><Table2 size={15} /> Table</button>
+          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}><List size={15} /> List</button>
           <button className={view === 'board' ? 'on' : ''} onClick={() => setView('board')}><KanbanSquare size={15} /> Board</button>
         </div>
         <span className="spacer" />
+        <button className="ghost" onClick={tidy} title="Clean titles, companies, places and skills of every saved application">{tidied || <><Wand2 size={15} /> Tidy all</>}</button>
         <a className="button" href="/api/applications/export.xlsx"><Download size={15} /> Excel</a>
         <button className="primary" onClick={() => setAdding(true)}><Plus size={15} /> Add</button>
       </div>
@@ -296,22 +450,8 @@ export default function Applications() {
       ) : view === 'board' ? (
         <Board rows={data.rows} statuses={data.statuses} open={setOpenId} move={move} />
       ) : (
-        <div className="card table-card">
-          <table className="results">
-            <thead><tr><th>Role</th><th>Stage</th><th>Applied</th><th>Skills asked</th><th>Next step</th><th>Resume</th></tr></thead>
-            <tbody>
-              {data.rows.map((r) => (
-                <tr key={r.id} className="clickable" onClick={() => setOpenId(r.id)}>
-                  <td><b>{r.title || r.url}</b><div className="muted small">{r.company}{r.location && ` · ${r.location}`}</div></td>
-                  <td><StatusPill s={r.status} label={r.label} /></td>
-                  <td>{r.applied_on ? r.applied_on.slice(0, 10) : '-'}{r.days !== null && r.applied_on && <div className="muted small">{r.days}d ago</div>}</td>
-                  <td className="small">{r.skills_required.slice(0, 5).join(', ') || '-'}{r.skills_required.length > 5 && ` +${r.skills_required.length - 5}`}</td>
-                  <td className={r.open && r.next_action && r.next_action <= new Date().toISOString().slice(0, 10) ? 'urgent small' : 'small'}>{r.open && r.next_action ? `${r.next_action.slice(0, 10)} ${r.next_action_note}` : '-'}</td>
-                  <td className="small">{r.resume || '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="app-list">
+          {data.rows.map((r) => <AppRow key={r.id} r={r} onOpen={setOpenId} />)}
         </div>
       )}
       {openId && <Detail id={openId} statuses={data.statuses} onClose={() => setOpenId(null)} onChanged={load} />}

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from radar.me import KNOWN_SKILLS
+from radar import appclean as clean_mod
 from radar.tracking import Entry, canonical_url
 
 STATUSES = ["saved", "applied", "assessment", "interview", "offer", "rejected", "withdrawn",
@@ -32,8 +32,12 @@ CSV_STATUS = {"saved": "applied", "assessment": "interview", "withdrawn": "not_i
 FIELDS = ["url", "company", "title", "location", "source", "status", "applied_on", "deadline",
           "next_action", "next_action_note", "resume", "salary", "skills_required",
           "skills_matched", "contact", "referral", "portal_url", "notes", "jd", "job_id",
-          "experience", "work_mode"]
+          "experience", "work_mode", "skills_resume", "skills_form", "posted"]
 EDITABLE = set(FIELDS) - {"url", "jd", "job_id"}
+SKILL_LISTS = ("skills_required", "skills_matched", "skills_resume", "skills_form")
+# columns added after the first version: (name, SQL type and default)
+_NEW_COLS = [("skills_resume", "TEXT DEFAULT '[]'"), ("skills_form", "TEXT DEFAULT '[]'"),
+             ("posted", "TEXT DEFAULT ''")]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS apps (
@@ -65,9 +69,15 @@ CREATE TABLE IF NOT EXISTS answers (
 CREATE INDEX IF NOT EXISTS answers_app ON answers(app_id);
 """
 
-_SALARY = re.compile(r"(?:₹|rs\.?|inr)\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?"
-                     r"(?:\s*(?:-|to)\s*(?:₹|rs\.?|inr)?\s?[\d,.]+\s*(?:lpa|lakhs?|l|k)?)?|[\d.]+\s*(?:-|to)\s*[\d.]+\s*lpa|[\d.]+\s*lpa",
-                     re.I)
+_SALARY = re.compile(r"\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?\s*(?:lpa|lakhs?(?: per annum)?)\b|"
+                     r"(?:₹|\brs\.?|\binr)\s?\d[\d,.]*\s*(?:lpa|lakhs?|l|k)?"
+                     r"(?:\s*(?:-|to)\s*(?:₹|\brs\.?|\binr)?\s?\d[\d,.]*\s*(?:lpa|lakhs?|l|k)?)?|"
+                     r"\d+(?:\.\d+)?\s*lpa\b", re.I)
+
+
+_EXPERIENCE = re.compile(r"\b\d{1,2}\s*(?:-|to|–)\s*\d{1,2}\s*(?:years?|yrs?)\b|"
+                         r"\b\d{1,2}\+?\s*(?:years?|yrs?)"
+                         r"\s+(?:of\s+)?(?:relevant\s+|work\s+)?experience", re.I)
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -76,6 +86,11 @@ def connect(path: Path) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(_SCHEMA)
+    have = {r[1] for r in con.execute("PRAGMA table_info(apps)")}
+    for name, kind in _NEW_COLS:
+        if name not in have:
+            con.execute(f"ALTER TABLE apps ADD COLUMN {name} {kind}")
+    con.commit()
     return con
 
 
@@ -84,17 +99,9 @@ def _now() -> str:
 
 
 def skills_in(text: str) -> list[str]:
-    """Known skills named in a job description, in a stable order."""
-    low = f" {(text or '').lower()} "
-    out: list[str] = []
-    for words in KNOWN_SKILLS.values():
-        for w in words:
-            short = rf"(?<![\w+#.]){re.escape(w)}(?=\s*(?:[,/;)]|and\b|or\b|\.(?:\s|$)|$))"
-            if w in ("c", "r", "go") and not re.search(short, low):
-                continue
-            if re.search(r"(?<![\w+#.])" + re.escape(w) + r"(?![\w+#])", low) and w not in out:
-                out.append(w)
-    return out
+    """Skills named in a job description (or resume, or form answers), in a stable order.
+    Different spellings count as one skill: "ReactJS", "React.js" -> react."""
+    return clean_mod.find_skills(text)
 
 
 def salary_in(text: str) -> str:
@@ -104,11 +111,12 @@ def salary_in(text: str) -> str:
 
 def _row(r: sqlite3.Row, events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     d = dict(r)
-    for k in ("skills_required", "skills_matched"):
+    for k in SKILL_LISTS:
         try:
-            d[k] = json.loads(d[k] or "[]")
+            d[k] = json.loads(d.get(k) or "[]")
         except ValueError:
             d[k] = []
+    d.update(skill_summary(d))
     d["label"] = LABELS.get(d["status"], d["status"])
     d["open"] = d["status"] in OPEN
     try:
@@ -125,7 +133,7 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
     for k, v in data.items():
         if k not in FIELDS or v is None:
             continue
-        if k in ("skills_required", "skills_matched"):
+        if k in SKILL_LISTS:
             v = json.dumps([str(x) for x in (v if isinstance(v, list) else str(v).split(","))
                             if str(x).strip()])
         elif k == "job_id":
@@ -136,6 +144,63 @@ def _clean(data: dict[str, Any]) -> dict[str, Any]:
     if "status" in out and out["status"] not in STATUSES:
         raise ValueError(f"status must be one of {', '.join(STATUSES)}")
     return out
+
+
+def skill_summary(d: dict[str, Any]) -> dict[str, Any]:
+    """What the job needs vs what you showed (resume, form answers, profile match)."""
+    need = d.get("skills_required") or []
+    shown = list(dict.fromkeys([*(d.get("skills_resume") or []), *(d.get("skills_form") or [])]))
+    have = set(shown) | set(d.get("skills_matched") or [])
+    matched = [s for s in need if s in have]
+    missing = [s for s in need if s not in have]
+    extra = [s for s in shown if s not in need]
+    labels = {s: clean_mod.label(s) for s in [*need, *shown]}
+    return {"skills_have": matched, "skills_missing": missing, "skills_extra": extra,
+            "match_pct": round(100 * len(matched) / len(need)) if need else None,
+            "skill_labels": labels}
+
+
+def repair(con: sqlite3.Connection, profile_skills: list[str] | None = None,
+           resume_skills: Any = None) -> int:
+    """Tidy every saved application: real titles, companies and places (no links, cookie text
+    or "career5"), skills from the JD, your resume and your form answers. Never touches what
+    you typed in notes. Returns how many rows changed."""
+    n = 0
+    mine = {clean_mod.canonical(s) for s in (profile_skills or [])}
+    for r in con.execute("SELECT * FROM apps").fetchall():
+        d = dict(r)
+        new = clean_mod.tidy({"title": d["title"], "company": d["company"],
+                              "location": d["location"]}, d["url"])
+        upd: dict[str, Any] = {k: v for k, v in new.items() if v != (d[k] or "")}
+        jd = d["jd"] or ""
+        need = skills_in(f"{new.get('title') or d['title']}\n{jd}") if jd else \
+            [clean_mod.canonical(x) for x in json.loads(d["skills_required"] or "[]")]
+        answers = " \n".join(f"{a['question']}: {a['answer']}" for a in con.execute(
+            "SELECT question, answer FROM answers WHERE app_id = ?", (d["id"],)))
+        form = skills_in(answers) if answers else []
+        res = list(resume_skills(d["resume"]) or []) if resume_skills and d["resume"] else []
+        have = mine | set(form) | set(res)
+        lists = {"skills_required": need, "skills_form": form, "skills_resume": res,
+                 "skills_matched": [s for s in need if s in have]}
+        for k, v in lists.items():
+            if json.dumps(v) != (d.get(k) or "[]"):
+                upd[k] = json.dumps(v)
+        if not d["salary"] and jd:
+            sal = salary_in(jd)
+            if sal:
+                upd["salary"] = sal
+        if not d["experience"] and jd:
+            m = _EXPERIENCE.search(jd)
+            if m:
+                upd["experience"] = re.sub(r"\s+", " ", m.group(0)).strip()[:40]
+            elif re.search(r"\bfreshers?\b", jd, re.I):
+                upd["experience"] = "Fresher"
+        if upd:
+            con.execute(f"UPDATE apps SET {', '.join(f'{k} = ?' for k in upd)} WHERE id = ?",
+                        [*upd.values(), d["id"]])
+            n += 1
+    con.commit()
+    return n
 
 
 def find(con: sqlite3.Connection, url: str) -> dict[str, Any] | None:
@@ -170,7 +235,8 @@ def record(con: sqlite3.Connection, url: str, status: str = "applied", note: str
     else:
         app_id = old["id"]
         # fill only what we did not know yet; never overwrite what you typed
-        upd = {k: v for k, v in data.items() if not old[k] or old[k] in ("[]",)}
+        upd = {k: v for k, v in data.items() if not old[k] or old[k] in ("[]",)
+               or (k in ("title", "company") and clean_mod.is_junk(old[k]))}
         if status not in ("saved", "not_interested") and not old["applied_on"]:
             upd["applied_on"] = day
         if status == "applied" and old["status"] == "saved":

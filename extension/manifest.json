@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Radar Autofill",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Fills job application forms from your Job Radar app and saves every job you apply to, on any job site, to your Applications. You review and press Submit yourself.",
   "permissions": [
     "activeTab",
