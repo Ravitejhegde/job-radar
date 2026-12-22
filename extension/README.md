@@ -27,6 +27,27 @@ open from Job Radar are never read or changed (unless you click the icon or pres
   multi-page form) and the resume file you attached are saved, and their skills are compared
   with the skills the job description asks for. The "Saved" note shows your match and what is
   missing. Passwords, OTPs, Aadhaar, PAN and bank details are never kept.
+- **The same question in other words gets your answer.** "Native language" gets your "Mother
+  tongue" answer, "How many hours a week are you available?" your "hours per week" answer.
+  Checked on 309 questions as forms really ask them (tests/qmatch_cases.py): wrong fills went
+  from 17 to 0 and found answers from 87% to 99%; 39 new wordings written afterwards had 0 wrong.
+- **No wrong fills.** Someone else's details (emergency contact, referee, father, recruiter,
+  hiring manager) never get yours; 10th / 12th / UG / PG years are never mixed up; "Passport
+  number" never gets "Yes"; 3 months is not 6 months; a question with "not" is not answered
+  from one without it. When Radar is not sure, the box stays empty for you.
+- **Close matches are only suggested.** They wait on the Job Radar card (bottom left) with the
+  question they came from: press **Use** to fill, **Dismiss** to drop. Nothing is ticked or typed
+  until you press Use, and what you Use is learned.
+- **The Job Radar card** shows what was filled, what to check (blue), what only you can fill
+  (orange) and the suggestions; click a line to jump to its box. As soon as you click or type on
+  the form it shrinks to a small bar, so it never covers a box; click the bar to open it.
+- **Learns more from you:** what you type, pick in lists, tick in checkbox groups ("MySQL,
+  MongoDB"), press on Yes / No buttons, and suggestions you Use. Change an answer Radar took from
+  your Apply kit and the change is kept for that site; change one it took from a similar
+  question and your wording gets its own answer everywhere. Consent boxes, passwords, Aadhaar,
+  PAN and bank details are never learned.
+- **Faster:** Radar waits for each list to show its options instead of fixed pauses. The
+  Greenhouse test form went from 30 s to about 2 s, Workday from 11 s to 1.5 s.
 
 ## New in 1.9.0 (Job Radar v6.27): tested on many more kinds of forms
 

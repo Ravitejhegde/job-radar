@@ -191,12 +191,15 @@ def test_form_is_filled_and_never_submitted(browser, data, form):
         src = (EXT / "inject.js").read_text(encoding="utf-8").replace("export function", "function")
         src = src.replace("export async function", "async function")
         pg.add_script_tag(content=src + "\nwindow.fillPage = fillPage;")
-        pg.evaluate("([d, o]) => fillPage(d, o)",
-                    [data, {"watch": True, "company": "Example Co", "title": "Software Engineer"}])
+        opts = {"watch": True, "company": "Example Co", "title": "Software Engineer"}
+        ms = pg.evaluate("async ([d, o]) => { const t = performance.now(); await fillPage(d, o);"
+                         " return performance.now() - t }", [data, opts])
         pg.wait_for_timeout(300)
         wrong = {k: (read(pg, k), want) for k, want in EXPECT[form].items() if read(pg, k) != want}
         assert not wrong, wrong
         assert not pg.evaluate("window.submitted || false")
+        # it waits for the page, not fixed pauses: seconds per form (was up to 30 s in 1.9.0)
+        assert ms < 12000, f"{form} took {ms:.0f} ms"
     finally:
         pg.close()
 

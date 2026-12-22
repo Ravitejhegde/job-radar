@@ -110,12 +110,14 @@ async function openNext(tabId, it) {
   chrome.tabs.update(tabId, { url: job.link })
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const tabId = sender.tab?.id
   if (msg?.type === 'jr-learn' && msg.items?.length) {
+    // the page's Job Radar card says what was learned
     api('/api/apply/learn', { items: msg.items })
-      .then((r) => { if (tabId && (r.added || r.updated)) badge(tabId, '+' + (r.added + r.updated), '#2f6fde') })
-      .catch(() => {})
+      .then((r) => { if (tabId && (r.added || r.updated)) badge(tabId, '+' + (r.added + r.updated), '#2f6fde'); reply(r) })
+      .catch(() => reply(null))
+    return true
   }
   if (msg?.type === 'jr-filled' && tabId) badge(tabId, '✓', '#1f8a4c')
   if (msg?.type === 'jr-submit' && tabId) onSubmit(tabId, msg)

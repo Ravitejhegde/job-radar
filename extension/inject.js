@@ -36,7 +36,7 @@ export async function fillPage(data, opts) {
   }))
   const ctx = { company: opts.company || '', title: opts.title || '' }
   const tmpl = (s) => (s || '').replace(/\{company\}/g, ctx.company).replace(/\{title\}/g, ctx.title)
-  const result = { filled: [], needs: [], skipped: [], long: [], resume: '', guessed: [], used: [] }
+  const result = { filled: [], needs: [], skipped: [], long: [], resume: '', guessed: [], used: [], suggested: [] }
   const host = location.hostname.replace(/^www\./, '')
   let conf = 'sure' // how sure the answer being filled right now is: sure | guess
 
@@ -57,6 +57,13 @@ export async function fillPage(data, opts) {
   const closestDeep = (el, sel) => { for (let n = el; n; n = up(n)) if (n.matches?.(sel)) return n; return null }
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  // wait until fn() gives something (checked every `step` ms), at most `max` ms: as fast as the page
+  const waitFor = async (fn, max, step = 25) => {
+    const t0 = performance.now()
+    let v = fn()
+    while (!v && performance.now() - t0 < max) { await sleep(step); v = fn() }
+    return v
+  }
   const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
   const press = (el) => {
     for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
@@ -92,13 +99,13 @@ export async function fillPage(data, opts) {
     return t
   }
 
-  function ownLabel(el) {
+  function ownLabel(el, asShown = false) {
     let t = ''
     if (el.labels && el.labels.length) t = [...el.labels].map(textOf).join(' ')
     if (!t && el.getAttribute('aria-labelledby')) t = byIds(el.getAttribute('aria-labelledby'), el)
     if (!t) t = el.getAttribute('aria-label') || ''
     if (!t && el.closest('label')) t = textOf(el.closest('label'))
-    return norm(t)
+    return asShown ? t.replace(/\*/g, ' ').replace(/\s+/g, ' ').trim() : norm(t) // asShown: as the page writes it
   }
   // The question a field belongs to: legend, group label, or nearby text.
   function question(el) {
@@ -182,83 +189,275 @@ export async function fillPage(data, opts) {
     const attrs = norm(`${el.name || ''} ${el.id || ''} ${hostName} ${extra} ${ac}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-[\]]+/g, ' '))
     return { q, attrs }
   }
+  // someone else's details (an emergency contact, a referee, the recruiter, a parent): never yours
+  const OTHER = /\b(emergency|references?|referee|referr\w*|recruiter\w*|hiring manager|manager'?s|supervisor\w*|guardian\w*|spouse\w*|husband\w*|wife'?s?|father\w*|mother\w*|parents?'?|nominee\w*|sibling\w*|brother\w*|sister\w*|friend\w*|colleague\w*|hr|interviewer\w*|contact person|employer'?s|company'?s)\b/
+  const MINE = new Set(['first_name', 'middle_name', 'last_name', 'full_name', 'preferred_name', 'email', 'phone', 'phone_full',
+    'phone_code', 'alt_phone', 'alt_email', 'address', 'address2', 'city', 'state', 'pincode', 'country', 'district', 'dob',
+    'gender', 'linkedin', 'github', 'portfolio', 'leetcode', 'nationality', 'marital_status', 'permanent_address'])
+  // a question about one level of study (10th / 12th / UG / PG) never gets another level's answer
+  const LEVEL_Q = [['10', /\b(10th|tenth|sslc|ssc|matric\w*|class (x|10)|std (x|10))\b/], ['12', /\b(12th|twelfth|puc|hsc|intermediate|higher secondary|pre[- ]university|class (xii|12)|std (xii|12))\b/],
+    ['pg', /\b(pg|post ?graduat\w*|master'?s?|mca|mba|m\.? ?tech|m\.? ?sc)\b/], ['ug', /\b(ug|under ?graduat\w*|bachelor'?s?|bca|b\.? ?tech|b\.? ?e|b\.? ?sc|b\.? ?com)\b/],
+    ['dip', /\bdiploma\b/]]
+  // "Alternate / secondary email": not your main one
+  const ALT = /\b(alternat\w*|secondary|additional|another|other)\b/
+  const MAIN = new Set(['email', 'phone', 'phone_full', 'address'])
+  const keyLevel = (k) => (/^tenth_/.test(k) ? '10' : /^twelfth_/.test(k) ? '12' : /^pg_/.test(k) ? 'pg' : /^ug_/.test(k) ? 'ug' : '')
   function keyFor(q, attrs) {
     const hay = q || attrs
     if (!hay) return null
     if (never.some((r) => r.test(hay))) return 'NEVER'
-    for (const text of [q, attrs]) {
+    // also without brackets and punctuation: "Name (as per documents)" is "name as per documents"
+    const bare = q ? q.replace(/[()[\]{}"?!.,;|]+/g, ' ').replace(/\b(class|std|standard)\s*(xii|12)\b/g, '12th')
+      .replace(/\b(class|std|standard)\s*(x|10)\b/g, '10th').replace(/\s+/g, ' ').trim() : ''
+    for (const text of [q, bare !== q ? bare : '', attrs]) {
       if (!text) continue
+      const other = OTHER.test(text)
+      const levels = LEVEL_Q.filter(([, re]) => re.test(text)).map(([l]) => l)
       for (const r of rules) {
-        if (r.match.some((m) => m.test(text)) && !r.avoid.some((a) => a.test(text))) return r.key
+        if (!r.match.some((m) => m.test(text)) || r.avoid.some((a) => a.test(text))) continue
+        if (other && MINE.has(r.key)) continue
+        if (MAIN.has(r.key) && ALT.test(text)) continue
+        const kl = keyLevel(r.key)
+        if (kl && levels.length && !levels.includes(kl)) continue
+        return r.key
       }
     }
     return null
   }
-  function bankAnswer(q) {
-    if (!q) return null
-    for (const b of data.bank || []) if (!b.site && b.match.some((m) => m && q.includes(m.toLowerCase()))) return b.answer
-    return null
-  }
-  // Words that carry meaning, for matching questions worded differently.
-  const STOP = new Set('a an the of to in on for and or your you are is do does did have has what which how when where who please enter select provide our we us with as at by be if any this that will would can from yes no currently kindly mention'.split(' '))
-  const stem = (w) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1')
-  // Different words for the same thing, so "CTC" matches "salary" and "mobile" matches "phone".
+  // ---- Understanding a question asked in other words, without ever filling a wrong answer.
+  // A question becomes a set of meaning tokens: phrases first ("native language" is "mother
+  // tongue"), then single words (CTC is salary), then word stems. Filler words count little.
+  const STOP = new Set(('a an the of to in on for and or your you are is am do does did have has had what which how when '
+    + 'where who whom whose please enter select provide our we us with as at by be been being if any this that these those '
+    + 'will would can could should shall may might from yes no currently kindly mention specify share tell describe '
+    + 'i me my mine it its there their them they was were also so such very just only than then into about other others '
+    + 'etc answer response option options here below above following given each all some same too own possess hold '
+    + 'before ever still yet many much').split(' '))
+  const WEAK = new Set(('willing work job role position company environment time basis name detail information '
+    + 'experience year number type kind early stage fast paced dynamic growing anywhere across need require '
+    + 'available india period required requirement needed able ability').split(' '))
+  const PHRASES = [
+    [/\bmother tongue\b|\bnative (language|tongue)\b|\bfirst language\b/g, ' mothertongue '],
+    [/\btwo[- ]?wheelers?\b|\bmotor ?(bike|cycle)s?\b|\bbikes?\b|\bscooty\b|\bscooters?\b/g, ' twowheeler '],
+    [/\bdriv(ing|er'?s?) licen[cs]es?\b/g, ' drivinglicence '],
+    [/\b(t[- ]?)?shirts?\b/g, ' tshirt '],
+    [/\b(class|std|standard|grade)\.?\s*(xii|12)\b/g, ' 12th '],
+    [/\b(class|std|standard|grade)\.?\s*(x|10)\b/g, ' 10th '],
+    [/\bone\b/g, ' 1 '], [/\btwo\b/g, ' 2 '], [/\bthree\b/g, ' 3 '], [/\bfour\b/g, ' 4 '], [/\bfive\b/g, ' 5 '],
+    [/\bsix\b/g, ' 6 '], [/\bseven\b/g, ' 7 '], [/\beight\b/g, ' 8 '], [/\bnine\b/g, ' 9 '], [/\bten\b/g, ' 10 '],
+    [/\btwelve\b/g, ' 12 '], [/\beighteen\b/g, ' 18 '],
+    [/\b(take|takes|taken|took|taking) part\b|\b(been|be|being|was|were) (a )?part of\b|\bparticipat\w*/g, ' participate '],
+    [/\bservice (agreement|bond|contract)\b|\bbond\b/g, ' bond '],
+    [/\bnotice period\b/g, ' notice '],
+    [/\bhow (soon|early|quickly)\b|\bearliest\b|\bsoonest\b/g, ' soonest '],
+    [/\b(work(ing)? )?from (the |our )?office\b|\bon[- ]?site\b|\bin[- ]office\b|\bwfo\b/g, ' wfo '],
+    [/\bwork(ing)? from home\b|\bremote(ly)?\b|\bwfh\b/g, ' remote '],
+    [/\bclient('?s)? (site|location|place|office|premise)s?\b/g, ' clientsite '],
+    [/\bstart[- ]?ups?\b/g, ' startup '],
+    [/\bper week\b|\ba week\b|\bweekly\b|\b(every|each) week\b/g, ' perweek '],
+    [/\bper month\b|\ba month\b|\bmonthly\b|\b(every|each) month\b/g, ' permonth '],
+    [/\bfavou?rite\b|\bmost preferred\b|\b(like|prefer|love|enjoy) (the )?most\b/g, ' favourite '],
+    [/\b(programming|coding|scripting) languages?\b/g, ' proglang '],
+    [/\bhands[- ]on\b|\bearly[- ]stage\b|\bfast[- ]paced\b/g, ' '],
+    [/\b(worked|working) (with|on)\b|\bexperience (with|in|on)\b|\bexposure (to|in)\b|\bfamiliar(ity)? (with|in)\b|\bknowledge (of|in)\b|\bproficien\w* (in|with)\b|\b(used|using)\b/g, ' experience '],
+    [/\b(how|where) did you (hear|find|learn|see|get to know|come (across|to know))\b|\bcome to know\b/g, ' source '],
+    [/\b(willing|open|okay|ok|fine|comfortable|ready|happy|prepared|agreeable)( to| with)?\b/g, ' willing '],
+    [/\b(\d+)\s*-\s*(month|year|day|week)s?\b/g, ' $1 $2 '],
+  ]
   const SYN = {
-    ctc: 'salary', compensation: 'salary', package: 'salary', pay: 'salary', remuneration: 'salary', lpa: 'salary', stipend: 'salary',
-    mobile: 'phone', cell: 'phone', contact: 'phone', telephone: 'phone', whatsapp: 'phone',
-    cgpa: 'score', gpa: 'score', percentage: 'score', marks: 'score', grade: 'score', aggregate: 'score',
-    joining: 'notice', join: 'notice', available: 'notice', availability: 'notice', earliest: 'notice',
-    relocate: 'relocation', relocating: 'relocation', move: 'relocation', shift: 'relocation',
-    graduation: 'passout', graduated: 'passout', passing: 'passout', batch: 'passout', completion: 'passout',
+    ctc: 'salary', compensation: 'salary', package: 'salary', pay: 'salary', remuneration: 'salary', lpa: 'salary', stipend: 'salary', wage: 'salary', salaries: 'salary',
+    mobile: 'phone', cell: 'phone', cellphone: 'phone', telephone: 'phone', whatsapp: 'phone', contact: 'phone',
+    cgpa: 'score', gpa: 'score', percentage: 'score', percent: 'score', marks: 'score', mark: 'score', grade: 'score', aggregate: 'score',
+    joining: 'join', joined: 'join', onboard: 'join', onboarding: 'join',
+    relocate: 'relocation', relocating: 'relocation', relocated: 'relocation', move: 'relocation', moving: 'relocation',
     college: 'university', institute: 'university', institution: 'university', school: 'university',
     surname: 'last', family: 'last', given: 'first', forename: 'first',
-    hear: 'source', heard: 'source', learn: 'source', know: 'source', referred: 'referral', referrer: 'referral',
-    experience: 'exp', exp: 'exp', yrs: 'year', years: 'year',
-    visa: 'sponsorship', sponsor: 'sponsorship', authorised: 'authorized', authorization: 'authorized', eligible: 'authorized',
-    hometown: 'city', town: 'city', residence: 'city', reside: 'city', located: 'city', location: 'city',
+    referred: 'referral', referrer: 'referral', refer: 'referral',
+    experienced: 'experience', exp: 'experience', know: 'experience', knowledge: 'experience', familiar: 'experience', exposure: 'experience', worked: 'experience',
+    yrs: 'year', years: 'year', yr: 'year',
+    visa: 'sponsorship', sponsor: 'sponsorship', sponsored: 'sponsorship',
+    authorised: 'authorized', authorization: 'authorized', authorisation: 'authorized', eligible: 'authorized', permit: 'authorized', legally: 'authorized',
+    hometown: 'city', town: 'city', residence: 'city', reside: 'city', located: 'city', location: 'city', locations: 'city', based: 'city',
     zip: 'pincode', postal: 'pincode', postcode: 'pincode', pin: 'pincode',
-    linkedin: 'linkedin', profile: 'profile', portfolio: 'portfolio', website: 'portfolio',
-    degree: 'qualification', education: 'qualification', highest: 'qualification',
+    website: 'portfolio',
+    degree: 'qualification', education: 'qualification', highest: 'qualification', qualifications: 'qualification',
+    laptops: 'laptop', pc: 'laptop',
+    wifi: 'internet', broadband: 'internet', connectivity: 'internet',
+    weekends: 'weekend', saturday: 'weekend', sunday: 'weekend', saturdays: 'weekend', sundays: 'weekend',
+    travelling: 'travel', traveling: 'travel', travels: 'travel',
+    contractual: 'contract', intern: 'internship', internships: 'internship',
+    organisation: 'company', organization: 'company', firm: 'company', employer: 'company',
+    staff: 'employee', employees: 'employee',
+    relatives: 'relative', related: 'relative', relation: 'relative',
+    convicted: 'criminal', conviction: 'criminal', offence: 'criminal', offense: 'criminal', arrested: 'criminal', arrest: 'criminal',
+    difficult: 'challeng', tough: 'challeng', hard: 'challeng', challenge: 'challeng', challenges: 'challeng',
+    disabled: 'disability', handicap: 'disability',
+    hrs: 'hour', hours: 'hour',
+    commit: 'available', dedicate: 'available', devote: 'available', availability: 'available', free: 'available',
+    spoken: 'speak', fluent: 'speak', fluently: 'speak', languages: 'language',
+    won: 'win', winning: 'win', winner: 'win', wins: 'win',
+    shifts: 'shift', nights: 'night', license: 'licence', favorite: 'favourite',
+    expectation: 'expected', expectations: 'expected', expect: 'expected', desired: 'expected',
+    present: 'current', existing: 'current',
+    past: 'previous', former: 'previous', prior: 'previous', earlier: 'previous',
+    tenth: '10th', sslc: '10th', ssc: '10th', matric: '10th', matriculation: '10th',
+    twelfth: '12th', puc: '12th', hsc: '12th', intermediate: '12th',
+    undergraduate: 'ug', bachelor: 'ug', bachelors: 'ug', postgraduate: 'pg', master: 'pg', masters: 'pg',
+    alternative: 'alternate', secondary: 'alternate', another: 'alternate', additional: 'alternate',
+    husband: 'spouse', wife: 'spouse',
   }
-  const toks = (t) => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 1 && !STOP.has(w)).map((w) => SYN[w] || stem(w)))
-  function similar(a, b) {
-    const A = toks(a), B = toks(b)
-    if (!A.size || !B.size) return 0
-    let same = 0
-    for (const w of A) if (B.has(w)) same++
-    if (same < Math.min(2, Math.min(A.size, B.size))) return 0
-    return same / Math.max(A.size, B.size) * 0.5 + same / Math.min(A.size, B.size) * 0.5
+  const stem = (w) => w.replace(/(ing|ed|es|s)$/, '').replace(/(.)\1$/, '$1')
+  // words that change who or what is asked: "current" vs "expected" CTC, "father's" vs your name,
+  // 10th vs 12th. Strict groups: a word on one side only is a different question too.
+  const CONTRAST = [
+    [true, [['current'], ['expected'], ['previous']]],
+    [true, [['first'], ['last'], ['middle']]],
+    [true, [['father'], ['mother'], ['spouse'], ['guardian'], ['emergency'], ['reference', 'referee']]],
+    [true, [['10th'], ['12th'], ['ug'], ['pg'], ['diploma']]],
+    [true, [['alternate'], ['primary']]],
+    [true, [['permanent'], ['correspondence', 'temporary']]],
+    [false, [['start', 'commence'], ['end', 'completion', 'till', 'until']]],
+    [false, [['minimum', 'min', 'least'], ['maximum', 'max']]],
+    [false, [['night'], ['day', 'morning', 'general']]],
+    [false, [['win'], ['participate']]],
+  ]
+  const NEG = /\b(not|never|unwilling|unable|cannot|without|neither|nor)\b|n't\b|\bno longer\b/g
+  function sigOf(text) {
+    let t = ` ${norm(text).replace(/[’`]/g, "'")} `
+    const neg = (t.match(NEG) || []).length % 2
+    for (const [re, to] of PHRASES) t = t.replace(re, to)
+    const nums = new Set(t.match(/\b\d+(\.\d+)?\b/g) || [])
+    const toks = new Map()
+    for (let w of t.replace(/[^a-z0-9' ]/g, ' ').split(/\s+/)) {
+      w = w.replace(/'s?$/, '').replace(/^'+/, '')
+      if (!w || (w.length < 2 && !/\d/.test(w)) || STOP.has(w) || /^\d+(\.\d+)?$/.test(w)) continue
+      const k = SYN[w] || stem(w)
+      if (!k || STOP.has(k)) continue
+      toks.set(k, WEAK.has(k) || WEAK.has(w) ? 0.3 : 1)
+    }
+    return { toks, nums, neg }
   }
+  const sigCache = new Map()
+  const sig = (t) => { let s = sigCache.get(t); if (!s) { s = sigOf(t); sigCache.set(t, s) } return s }
+  // a reason the two can never be the same question
+  function clash(A, B) {
+    if (A.neg !== B.neg) return true
+    if (A.nums.size && B.nums.size && ![...A.nums].some((n) => B.nums.has(n))) return true
+    for (const [strict, groups] of CONTRAST) {
+      const ia = groups.map((g, i) => (g.some((w) => A.toks.has(w)) ? i : -1)).filter((i) => i >= 0)
+      const ib = groups.map((g, i) => (g.some((w) => B.toks.has(w)) ? i : -1)).filter((i) => i >= 0)
+      if (ia.length && ib.length && !ia.some((i) => ib.includes(i))) return true
+      if (strict && (ia.length > 0) !== (ib.length > 0)) return true
+    }
+    return false
+  }
+  // how alike two questions are (0..1); exact = nothing that carries meaning is left over
+  function meaning(A, B) {
+    if (!A || !B || clash(A, B)) return null
+    let inter = 0, wa = 0, wb = 0, shared = 0, onlyA = 0, onlyB = 0
+    for (const [k, w] of A.toks) { wa += w; if (B.toks.has(k)) { inter += w; if (w === 1) shared++ } else if (w === 1) onlyA++ }
+    for (const [k, w] of B.toks) { wb += w; if (!A.toks.has(k) && w === 1) onlyB++ }
+    if (!shared) return null
+    const score = 0.5 * inter / (wa + wb - inter) + 0.5 * inter / Math.min(wa, wb)
+    return { score, exact: !onlyA && !onlyB, left: onlyA + onlyB }
+  }
+  const strongIn = (S) => { let n = 0; for (const w of S.toks.values()) if (w === 1) n++; return n }
   const onThisSite = (b) => b.site && (host === b.site || host.endsWith('.' + b.site))
-  // The answer to a question: what you corrected on this site first, then your Apply kit,
-  // then answers you typed before, then (marked blue, "please check") similar wording.
+  const labelOf = {}
+  for (const l of data.labels || []) if (!labelOf[l.key]) labelOf[l.key] = l.label
+  const YESNO = /^(yes|no)$/i
+  // The answer to a question: what you corrected on this site first, then your Apply kit, then
+  // answers you typed before for the same words, then the same question in other words (filled
+  // and outlined blue only when nothing that carries meaning differs; else only suggested).
+  let lastHow = '' // how the answer being filled right now was found (kept on the box)
   function answerFor(q, attrs, field, key) {
+    const A = findAnswer(q, attrs, field, key)
+    lastHow = A.want ? A.how || '' : ''
+    return A
+  }
+  function findAnswer(q, attrs, field, key) {
     conf = 'sure'
     const ql = (q || '').toLowerCase()
+    const Q = ql ? sig(ql) : null
     for (const b of data.bank || []) {
       if (!onThisSite(b)) continue
-      if ((field && b.field && b.field === field) || b.match.some((m) => m && (ql === m || ql.includes(m) || (m.length > 8 && m.includes(ql) && ql.length > 8)))) {
-        return { want: b.answer, id: b.id }
+      if ((field && b.field && b.field === field) || b.match.some((m) => m && (ql === m
+        || (ql.length > 3 && (ql.includes(m) || (m.length > 8 && m.includes(ql) && ql.length > 8)) && !clash(Q, sig(m)))))) {
+        return { want: b.answer, id: b.id, how: 'site' }
       }
     }
-    if (key && V[key]) return { want: V[key], id: '' }
-    for (const b of data.bank || []) {
-      if (!b.site && b.match.some((m) => m && ql.includes(m.toLowerCase()))) return { want: b.answer, id: b.id }
+    // what you typed for these very words beats a general rule ("favourite programming language")
+    if (key && ql.length > 3) {
+      for (const b of data.bank || []) {
+        if (b.site) continue
+        for (const m of b.match) if (m && (ql === m || (ql.includes(m) && strongIn(sig(m)) >= 2 && !clash(Q, sig(m))))) return { want: b.answer, id: b.id, how: 'learned' }
+      }
     }
-    if (!ql || ql.length < 4) return { want: null }
-    let best = null, score = 0
+    if (key && V[key]) {
+      // a negated question ("Do you not need a visa?") gets no yes / no from your kit
+      if (YESNO.test(String(V[key]).trim()) && Q && Q.neg !== sig(labelOf[key] || '').neg) return { want: null, how: 'negated' }
+      return { want: V[key], id: '', how: 'kit' }
+    }
+    if (!ql || ql.length < 3) return { want: null }
     for (const b of data.bank || []) {
       if (b.site) continue
-      for (const m of b.match) { const sc = similar(ql, m); if (sc > score) { score = sc; best = { want: b.answer, id: b.id } } }
+      for (const m of b.match) {
+        if (!m) continue
+        if (ql === m) return { want: b.answer, id: b.id, how: 'learned' }
+        if (ql.includes(m) && strongIn(sig(m)) && !clash(Q, sig(m))) return { want: b.answer, id: b.id, how: 'learned' }
+      }
     }
-    for (const l of data.labels || []) {
-      if (!V[l.key]) continue
-      const sc = similar(ql, l.label)
-      if (sc > score) { score = sc; best = { want: V[l.key], id: '' } }
+    let best = null
+    const consider = (S, want, id, how, from) => {
+      const r = meaning(Q, S)
+      if (r && (!best || r.score > best.score || (r.score === best.score && r.exact && !best.exact))) best = { ...r, want, id, how, from }
     }
-    if (best && score >= 0.6) { conf = 'guess'; return best }
+    for (const b of data.bank || []) if (!b.site) for (const m of b.match) if (m) consider(sig(m), b.answer, b.id, 'learned-meaning', m)
+    // the kit's own questions only when no rule knew this question (a known one with no answer
+    // in your kit stays empty rather than borrowing another question's answer)
+    const someoneElse = OTHER.test(ql)
+    if (!key) for (const l of data.labels || []) if (V[l.key] && !(someoneElse && MINE.has(l.key))) consider(sig(l.label), V[l.key], '', 'kit-meaning', l.label)
+    if (best) {
+      if (best.exact && best.score >= 0.5) { conf = 'guess'; return best }
+      // a near match is only suggested (never filled), and only from answers you gave yourself
+      if (best.how === 'learned-meaning' && best.score >= 0.55 && best.left <= 2) { conf = 'suggest'; return best }
+    }
     return { want: null }
   }
+  // Does the answer fit the box? A yes / no never goes where a number, a name or a list is asked
+  // ("Passport number", "Which locations...?"), and an email box only takes an email.
+  const AUX = /^(are|am|is|do|does|did|have|has|had|will|would|can|could|should|shall|may|might)\b/
+  const WH = /^(which|what|where|when|who|whom|whose|why|how (many|much|long|soon|often|far)|list|name|mention|describe|explain|specify|enter|provide|share|please (list|mention|describe|explain|specify|enter|provide|share))\b/
+  const NUMQ = /\b(number|no\.|percentage|percent|cgpa|gpa|marks|ctc|salary|lpa|stipend|how many|how much|in years|in months|pin ?code|zip|postal code)\b/
+  function fits(el, q, v) {
+    const s = String(v ?? '').trim()
+    if (!s) return false
+    const t = (el?.type || '').toLowerCase()
+    const choice = el && (el.tagName === 'SELECT' || t === 'radio' || t === 'checkbox')
+    if (YESNO.test(s) && !choice && !AUX.test(q) && (WH.test(q) || NUMQ.test(q))) return false
+    // "Are you serving notice period?" is a yes / no question: "Immediate" is no answer to it
+    if (!choice && AUX.test(q) && !YESNO.test(s) && /^[a-z][a-z .'-]{0,24}$/i.test(s) && !/\b(yes|no)\b/i.test(s)) return false
+    if (t === 'email' && !/@/.test(s)) return false
+    if (t === 'url' && !/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/|$)/i.test(s)) return false
+    if (t === 'number' && !/^-?\d+(\.\d+)?$/.test(s)) return false
+    if (t === 'tel' && !/\d{2,}/.test(s)) return false
+    if (t === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+    if (t === 'month' && !/^\d{4}-\d{2}$/.test(s)) return false
+    if (el && el.maxLength > 0 && s.length > el.maxLength) return false
+    return true
+  }
+  // Dry run for tests and "why did it fill this?": what each question would get, touching nothing
+  if (opts.explain) {
+    return opts.explain.map((raw) => {
+      const q = norm(raw)
+      const key = keyFor(q, '')
+      if (key === 'NEVER') return { q: raw, key, want: null, conf: 'never', how: 'never' }
+      const A = answerFor(q, '', '', key)
+      const ok = A.want && fits(null, q, A.want)
+      return { q: raw, key, want: ok ? A.want : null, conf: ok ? conf : '', how: ok ? A.how || '' : A.want ? 'misfit' : A.how || '', from: A.from || '' }
+    })
+  }
+  if (opts.explainSig) return opts.explainSig.map((t) => { const S = sigOf(t); return { toks: [...S.toks], nums: [...S.nums], neg: S.neg } })
   const fieldId = (el) => {
     if (!el) return ''
     const host = el.getRootNode?.()?.host // boxes in web components all have the same inner id
@@ -424,8 +623,224 @@ export async function fillPage(data, opts) {
     }
     return tmpl(v)
   }
+  // ---- The Job Radar card on the page (bottom left): what was filled, what to check, what is
+  // left for you, and suggestions you accept with one click. It sits in a closed shadow root, so
+  // the page's styles never change it and the filling never sees it.
+  const UI = window.__jrUI = window.__jrUI || { sugg: [], learned: [], need: new Set(), check: new Set(), filled: 0, closed: false, min: null }
+  const labelFor = (el) => {
+    if (el.dataset.jrLabel) return el.dataset.jrLabel
+    try { return (el.matches('input, select, textarea') ? describe(el).q : '') || norm(el.getAttribute('aria-label') || textOf(el)).slice(0, 80) || 'a field' } catch (e) { return 'a field' }
+  }
+  const jump = (el) => {
+    try {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      const f = el.matches('input, select, textarea') ? el : el.querySelector('input, select, textarea, button, [tabindex]')
+      f?.focus?.({ preventScroll: true })
+      const was = el.style.boxShadow
+      el.style.boxShadow = '0 0 0 4px rgba(47,111,222,.45)'
+      setTimeout(() => { el.style.boxShadow = was }, 1400)
+    } catch (e) {}
+  }
+  function renderUI(learnedNow) {
+    if (opts.explain || UI.closed || window.top !== window && !UI.sugg.length && !UI.need.size && !UI.filled) return
+    try {
+      if (!UI.host || !UI.host.isConnected) {
+        UI.host = document.createElement('div')
+        UI.host.dataset.jrUi = '1'
+        UI.root = UI.host.attachShadow({ mode: 'closed' })
+        document.documentElement.appendChild(UI.host)
+        if (!UI.hooked) {
+          UI.hooked = true
+          // once you work on the form (click or type outside the card), the card shrinks to a
+          // small bar so it never covers a box; click the bar to open it again
+          const away = (e) => {
+            if (!e.isTrusted || UI.min || !UI.host || e.composedPath().includes(UI.host)) return
+            UI.min = true
+            UI.render?.()
+          }
+          document.addEventListener('mousedown', away, true)
+          document.addEventListener('keydown', away, true)
+        }
+      }
+      UI.render = renderUI
+      const need = [...UI.need].filter((el) => el.isConnected && el.dataset.jrNeed === '1')
+      const check = [...UI.check].filter((el) => el.isConnected)
+      const sugg = UI.sugg.filter((s) => !s.state)
+      if (UI.min === null) UI.min = !sugg.length && !need.length
+      const R = UI.root
+      R.textContent = ''
+      const st = document.createElement('style')
+      st.textContent = `:host{all:initial}
+.c{position:fixed;left:16px;bottom:16px;z-index:2147483646;width:340px;max-height:60vh;overflow:auto;background:#fff;color:#1d2433;
+font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px solid #dfe3ea;border-radius:12px;box-shadow:0 12px 32px rgba(16,24,40,.2)}
+.h{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer;position:sticky;top:0;background:#fff;border-bottom:1px solid #eef1f5}
+.lg{width:20px;height:20px;border-radius:6px;background:#2f6fde;color:#fff;font-weight:700;font-size:10px;display:grid;place-items:center}
+.t{font-weight:650;flex:1}.x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#667085;padding:0 2px}
+.ps{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px}.p{border-radius:999px;padding:2px 9px;font-size:12px;font-weight:650;white-space:nowrap}
+.ok{background:#e7f6ee;color:#1f8a4c}.ck{background:#e8f0fe;color:#2f6fde}.nd{background:#fdf3e2;color:#a5670f}.sg{background:#f1e8ff;color:#6b35c4}
+.s{padding:2px 12px 8px}.s h4{margin:6px 0;font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:.05em}
+.i{padding:7px 9px;border-radius:9px;background:#f7f8fb;margin-bottom:6px}.q{font-weight:600}.a{margin-top:2px;word-break:break-word}
+.f{color:#667085;font-size:12px;margin-top:2px}.r{display:flex;gap:6px;margin-top:7px}
+.b{border:1px solid #2f6fde;background:#2f6fde;color:#fff;border-radius:7px;padding:3px 11px;cursor:pointer;font:inherit;font-size:12px}
+.b.g{background:#fff;color:#475467;border-color:#d0d5dd}.k{cursor:pointer;display:block;padding:4px 9px;border-radius:7px}.k:hover{background:#f2f4f7}
+.l{padding:8px 12px;background:#f0f7ff;border-top:1px solid #e3edff;font-size:12px}.n{color:#667085;font-size:12px;padding:0 12px 10px}
+.c.m{width:max-content;max-width:calc(100vw - 32px);border-radius:999px}.m .h{border-bottom:0;padding:6px 8px 6px 7px;gap:6px}.m .ps{padding:0;flex-wrap:nowrap}
+.m .l{border-radius:0 0 12px 12px}`
+      const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e }
+      const cap = (t) => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1) }
+      const card = el('div', UI.min ? 'c m' : 'c')
+      const head = el('div', 'h')
+      head.title = UI.min ? 'Job Radar autofill: click to open' : 'Click to make small'
+      head.append(el('span', 'lg', 'JR'))
+      if (!UI.min) head.append(el('span', 't', 'Job Radar autofill'))
+      const ps = el('div', 'ps')
+      ps.append(el('span', 'p ok', `✓ ${UI.filled} filled`))
+      if (check.length) ps.append(el('span', 'p ck', `${check.length} to check`))
+      if (need.length) ps.append(el('span', 'p nd', `${need.length} for you`))
+      if (sugg.length) ps.append(el('span', 'p sg', `${sugg.length} suggested`))
+      if (UI.min) head.append(ps)
+      const x = el('button', 'x', '×')
+      x.title = 'Close'
+      x.addEventListener('click', (e) => { e.stopPropagation(); UI.closed = true; UI.host.remove() })
+      head.append(x)
+      head.addEventListener('click', () => { UI.min = !UI.min; renderUI() })
+      card.append(head)
+      if (!UI.min) card.append(ps)
+      if (!UI.min) {
+        if (sugg.length) {
+          const s = el('div', 's')
+          s.append(el('h4', '', 'Suggestions: not filled, use them if right'))
+          for (const g of sugg) {
+            const it = el('div', 'i')
+            it.append(el('div', 'q', cap(g.q)), el('div', 'a', g.want))
+            if (g.from) it.append(el('div', 'f', `From your answer to “${g.from.slice(0, 90)}”`))
+            const r = el('div', 'r')
+            const use = el('button', 'b', 'Use')
+            use.addEventListener('click', async () => {
+              use.disabled = true
+              let ok = false
+              try { ok = await g.apply() } catch (e) { ok = false }
+              g.state = ok ? 'used' : ''
+              if (!ok) { use.disabled = false; use.textContent = 'Could not fill: do it yourself' }
+              renderUI()
+            })
+            const no = el('button', 'b g', 'Dismiss')
+            no.addEventListener('click', () => { g.state = 'dismissed'; renderUI() })
+            r.append(use, no)
+            it.append(r)
+            s.append(it)
+          }
+          card.append(s)
+        }
+        if (need.length) {
+          const s = el('div', 's')
+          s.append(el('h4', '', 'Fill these yourself (orange)'))
+          for (const n of need.slice(0, 15)) { const k = el('span', 'k', `→ ${cap(labelFor(n))}`); k.addEventListener('click', () => jump(n)); s.append(k) }
+          card.append(s)
+        }
+        if (check.length) {
+          const s = el('div', 's')
+          s.append(el('h4', '', 'Please check (blue, from similar wording)'))
+          for (const n of check.slice(0, 15)) { const k = el('span', 'k', `→ ${cap(labelFor(n))}`); k.addEventListener('click', () => jump(n)); s.append(k) }
+          card.append(s)
+        }
+        if (!sugg.length && !need.length && !check.length) card.append(el('div', 'n', 'Nothing left for you here. Check the page, then press Submit yourself.'))
+      }
+      if (UI.learned.length && (learnedNow || !UI.min)) {
+        const l = el('div', 'l')
+        const last = UI.learned[0]
+        l.textContent = UI.learned.length === 1 ? `Learned from you: “${last.q.slice(0, 60)}” → ${last.a.slice(0, 40)}`
+          : `Learned ${UI.learned.length} answers from you (latest: “${last.q.slice(0, 50)}” → ${last.a.slice(0, 30)}). They fill by themselves next time.`
+        card.append(l)
+      }
+      R.append(st, card)
+    } catch (e) {}
+  }
+  // Send what you filled to your app's answer bank; the card says what was learned.
+  function sendLearn(items) {
+    if (!items.length) return
+    try {
+      chrome.runtime.sendMessage({ type: 'jr-learn', items }, (r) => {
+        try { void chrome.runtime.lastError } catch (e) {}
+        if (r && (r.added || r.updated)) {
+          UI.learned.unshift(...items.map((i) => ({ q: i.question, a: i.answer })))
+          UI.learned.length = Math.min(UI.learned.length, 20)
+          renderUI(true)
+        }
+      })
+    } catch (e) {}
+  }
+  // Tick the choices of a radio / checkbox group that say the answer. True when one was ticked.
+  // Fill one text box or <select> with an answer (a suggestion you accepted). True when filled.
+  function fillBox(el, key, want, q, min) {
+    if (el.tagName === 'SELECT') {
+      const hit = bestOption([...el.options].filter((o) => o.value !== ''), wantsFor(key, want), (o) => o.text, min)
+      if (!hit) return false
+      setValue(el, hit.item.value); mark(el, '#1f8a4c', q.slice(0, 80)); return true
+    }
+    const v = fmtFor(el, key, want)
+    if (!v || !fits(el, q, v)) return false
+    setValue(el, v); counted(el); mark(el, '#1f8a4c', q.slice(0, 80)); return true
+  }
+  function tickGroup(group, type, key, want, q, min) {
+    const wants = type === 'checkbox' ? String(want).split(',').map((x) => x.trim()).filter(Boolean) : [want]
+    let any = false
+    for (const w of wants) {
+      const W = wantsFor(key, w)
+      const hit = bestOption(group, W, (g) => ownLabel(g) || g.value, min)
+      if (hit && !hit.item.checked) {
+        if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
+        click(hit.item); mark(hit.item, '#1f8a4c', q.slice(0, 80)); any = true
+      } else if (hit) any = true
+    }
+    return any
+  }
+  // A group of 2 to 4 buttons that are all answer words (Yes / No / Maybe), never a submit
+  const ANSWER_BTN = /^(yes|no|maybe|not sure|prefer not to say)$/i
+  function answerGroup(b) {
+    if (!ANSWER_BTN.test(textOf(b).trim()) || !shown(b)) return null
+    const grp = b.parentElement
+    if (!grp) return null
+    const btns = [...grp.children].filter((x) => x.matches('button, [role=button], [role=radio]') && shown(x))
+    if (btns.length < 2 || btns.length > 4 || !btns.every((x) => ANSWER_BTN.test(textOf(x).trim()) && (x.type || '').toLowerCase() !== 'submit')) return null
+    return { grp, btns }
+  }
+  // the question such a group answers: its label, else the text around it without the buttons;
+  // never cookies, "was this helpful?", newsletters or consent
+  function btnQuestion(grp, btns) {
+    let q = stripQ(grp.getAttribute('aria-label')) || stripQ(byIds(grp.getAttribute('aria-labelledby'), grp))
+    if (!q) {
+      for (let n = grp.parentElement, i = 0; n && i < 3 && !q; n = n.parentElement, i++) {
+        let t = norm(plainText(n))
+        for (const x of btns) { const l = norm(textOf(x)); const at = t.lastIndexOf(l); if (at >= 0) t = `${t.slice(0, at)} ${t.slice(at + l.length)}` }
+        t = stripQ(t)
+        if (/[a-z]{3}/.test(t) && t.length < 300) q = t
+      }
+    }
+    if (!q || /cookie|consent|agree|accept|privacy|terms|newsletter|marketing|subscribe|notification|helpful|feedback/.test(q)) return ''
+    return q
+  }
+  // A close match that is not sure enough to fill by itself: it goes on the card with "Use".
+  function suggest(q, A, apply, field, kind) {
+    const key = `${norm(q)}|${A.want}`
+    if (!q || UI.sugg.some((s) => s.key === key)) return
+    UI.sugg.push({
+      key, q: q.slice(0, 140), want: String(A.want).slice(0, 220), from: A.from || '', state: '',
+      apply: async () => {
+        // a box ticked by script still fires a "trusted" change: this is not you typing
+        window.__jrFilling = true
+        let ok = false
+        try { ok = await apply() } finally { window.__jrFilling = false }
+        if (ok) sendLearn([{ question: q, answer: String(A.want), site: host, field: field || '', kind: kind || 'text', source: 'picked' }])
+        return ok
+      },
+    })
+    result.suggested.push({ label: q.slice(0, 80), want: String(A.want).slice(0, 80) })
+  }
   const mark = (el, color, label) => {
     try {
+      if (label) el.dataset.jrLabel = String(label).slice(0, 120)
+      if (color === '#b7791f') { el.dataset.jrNeed = '1'; UI.need.add(el) } else { delete el.dataset.jrNeed; UI.need.delete(el) }
       if (color === '#1f8a4c' && conf === 'guess') {
         color = '#2f6fde'
         el.style.outlineStyle = 'dashed'
@@ -433,6 +848,9 @@ export async function fillPage(data, opts) {
         if (label && !result.guessed.includes(label)) result.guessed.push(label)
       }
       el.style.outline = `2px ${conf === 'guess' && color === '#2f6fde' ? 'dashed' : 'solid'} ${color}`; el.style.outlineOffset = '1px'
+      if (color === '#2f6fde') UI.check.add(el)
+      else UI.check.delete(el)
+      if ((color === '#1f8a4c' || color === '#2f6fde') && lastHow) el.dataset.jrHow = lastHow
       if (color === '#1f8a4c' || color === '#2f6fde') {
         el.dataset.jrFilled = el.type === 'radio' || el.type === 'checkbox' ? '1'
           : el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '1').trim() : (el.value || '1')
@@ -444,7 +862,6 @@ export async function fillPage(data, opts) {
   async function pickPlace(el, want) {
     const w = norm(want)
     if (!w) return false
-    await sleep(450)
     // around this box: its parents up to the first one that holds another question's box
     let around = el.parentElement
     for (let i = 0; i < 4 && around?.parentElement && around.parentElement !== document.body; i++) {
@@ -452,6 +869,18 @@ export async function fillPage(data, opts) {
       if (others.length) break
       around = around.parentElement
     }
+    // the places come from the site's server: wait for them, not longer than needed
+    let changed = 0
+    const mo = new MutationObserver(() => { changed++ })
+    mo.observe(document.body, { childList: true, subtree: true })
+    const placesShown = () => [...(around?.querySelectorAll('[role=option], li') || []), ...document.querySelectorAll('.pac-container .pac-item, [role=listbox] [role=option]')]
+      .some((o) => !o.contains(el) && shown(o) && norm(textOf(o)).startsWith(w))
+    const t0 = performance.now()
+    while (performance.now() - t0 < 900 && !placesShown()) {
+      await sleep(30)
+      if (!changed && performance.now() - t0 > 300) break // nothing appears: not a place list
+    }
+    mo.disconnect()
     const roots = [around, ...[...document.querySelectorAll('.pac-container, [role=listbox]')].filter(shown)]
     const cands = []
     for (const root of roots) {
@@ -472,7 +901,7 @@ export async function fillPage(data, opts) {
     }
     if (!best || score < 80) return false
     press(best)
-    await sleep(200)
+    await waitFor(() => !best.isConnected || !shown(best), 250)
     return true
   }
   const isRequired = (el) => el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(textOf(el.labels?.[0] || null))
@@ -615,18 +1044,27 @@ export async function fillPage(data, opts) {
         || /^(search and select|select|select an option|choose|please select|--\s*select\s*--|search|type to search)\.*$/i.test((el.placeholder || '').trim())
         || el.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [aria-haspopup=listbox]'))) return
       const d = describe(el)
-      if (!d.q || d.q.length < 3 || never.some((r) => r.test(d.q))) return
+      // a question that says nothing by itself ("Other", "If yes, please specify") is never learned
+      if (!d.q || d.q.length < 3 || never.some((r) => r.test(d.q)) || !strongIn(sig(d.q))) return
       let answer = ''
-      if (type === 'radio') { if (!el.checked) return; answer = ownLabel(el) || el.value }
-      else if (type === 'checkbox') return
+      let group = [el]
+      if (type === 'radio' || type === 'checkbox') {
+        group = el.name ? [...document.querySelectorAll(`input[type=${type}][name="${CSS.escape(el.name)}"]`)] : [el]
+        // a lone checkbox is a consent or a declaration: never learned
+        if (type === 'checkbox' && (group.length < 2 || group.some((g) => never.some((r) => r.test(ownLabel(g)))))) return
+      }
+      if (type === 'radio') { if (!el.checked) return; answer = ownLabel(el, true) || el.value }
+      else if (type === 'checkbox') answer = group.filter((g) => g.checked).map((g) => ownLabel(g, true) || g.value).filter(Boolean).join(', ')
       else if (el.tagName === 'SELECT') answer = el.selectedIndex > 0 ? el.options[el.selectedIndex].text : ''
       else answer = el.value
       answer = (answer || '').trim()
-      if (!answer || answer === el.dataset.jrFilled) return
-      const ours = type === 'radio'
-        ? [...document.querySelectorAll(`input[type=radio][name="${CSS.escape(el.name || '')}"]`)].some((r) => r.dataset.jrFilled)
-        : !!el.dataset.jrFilled
-      queue({ question: d.q, answer, site: host, field: fieldId(el), kind: type === 'radio' ? 'radio' : el.tagName === 'SELECT' ? 'select' : 'text', source: ours ? 'corrected' : 'typed' })
+      if (!answer || (type !== 'checkbox' && answer === el.dataset.jrFilled)) return
+      const ours = group.some((g) => g.dataset.jrFilled)
+      // you changed an answer Radar took from a similarly worded question: this wording gets its
+      // own answer everywhere; any other change of a filled box is kept for this site only
+      const fromOther = group.some((g) => /meaning$/.test(g.dataset.jrHow || ''))
+      group.forEach((g) => { UI.check.delete(g); if (g.dataset.jrNeed) { delete g.dataset.jrNeed; UI.need.delete(g); g.style.outline = '' } })
+      queue({ question: d.q, answer, site: host, field: fieldId(el), kind: type === 'radio' || type === 'checkbox' ? type : el.tagName === 'SELECT' ? 'select' : 'text', source: ours && !fromOther ? 'corrected' : 'typed' })
     }
     const queue = (item) => {
       pending.set(item.question, item)
@@ -634,7 +1072,7 @@ export async function fillPage(data, opts) {
       flush = setTimeout(() => {
         const items = [...pending.values()]
         pending.clear()
-        try { chrome.runtime.sendMessage({ type: 'jr-learn', items }) } catch (e) {}
+        sendLearn(items)
       }, 1500)
     }
     // custom dropdowns: remember which control you opened, then the option you picked in it
@@ -657,6 +1095,17 @@ export async function fillPage(data, opts) {
     document.addEventListener('change', (e) => {
       const t = e.composedPath?.()[0] || e.target
       if (!window.__jrFilling && e.isTrusted && t.matches?.('input,select,textarea')) learnOne(t)
+    }, true)
+    // a Yes / No question drawn as buttons: the button you press is your answer
+    document.addEventListener('click', (e) => {
+      if (!e.isTrusted || window.__jrFilling) return
+      const b = (e.composedPath?.()[0] || e.target)?.closest?.('button, [role=button], [role=radio]')
+      const g = b && answerGroup(b)
+      if (!g || closestDeep(g.grp, '[data-jr-entry-box]')) return
+      const q = btnQuestion(g.grp, g.btns)
+      if (!q || !strongIn(sig(q)) || never.some((r) => r.test(q))) return
+      const ours = g.btns.some((x) => x.dataset.jrFilled)
+      queue({ question: q, answer: textOf(b).trim(), site: host, field: '', kind: 'buttons', source: ours && !g.btns.some((x) => /meaning$/.test(x.dataset.jrHow || '')) ? 'corrected' : 'typed' })
     }, true)
   }
   window.__jrFilling = true
@@ -718,23 +1167,22 @@ export async function fillPage(data, opts) {
       const A = type === 'checkbox' && group.length === 1 && !key ? { want: null } : answerFor(d.q, d.attrs, fieldId(el), key)
       const want = A.want
       if (A.id) result.used.push(A.id)
-      if (!want) { if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (group.some((g) => g.checked) && !opts.overwrite) continue
+      // not sure enough: suggested on the card, never ticked by itself
+      if (want && conf === 'suggest' && (type === 'radio' || group.length > 1)) {
+        const sa = A, sq = d.q, sk = key
+        suggest(sq, sa, async () => { conf = 'sure'; const ok = tickGroup(group, type, sk, sa.want, sq, 60); if (ok) UI.filled++; return ok }, fieldId(el), type)
+        conf = 'sure'
+        if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) }
+        continue
+      }
+      if (!want || conf === 'suggest') { conf = 'sure'; if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
       if (type === 'radio' || group.length > 1) {
-        const wants = type === 'checkbox' ? String(want).split(',').map((s) => s.trim()).filter(Boolean) : [want]
-        // ticking skills from your list: only the ones you named exactly ("Java" is not "JavaScript")
-        const min = type === 'checkbox' && key === 'skills_line' ? 100 : 60
-        let any = false
-        for (const w of wants) {
-          const W = wantsFor(key, w)
-          const hit = bestOption(group, W, (g) => ownLabel(g) || g.value, min)
-          if (hit && !hit.item.checked) {
-            if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
-            click(hit.item); mark(hit.item, '#1f8a4c', d.q.slice(0, 80)); any = true
-          }
-        }
-        if (any) result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
-        else { result.needs.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')) }
+        // ticking skills from your list: only the ones you named exactly ("Java" is not "JavaScript");
+        // an answer found from similar wording only ticks a choice that says it nearly word for word
+        const min = type === 'checkbox' && key === 'skills_line' ? 100 : conf === 'guess' ? 80 : 60
+        if (tickGroup(group, type, key, want, d.q, min)) result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
+        else { conf = 'sure'; result.needs.push(d.q.slice(0, 80)); group.forEach((g) => mark(g, '#b7791f')) }
       } else {
         // a single yes/no checkbox, e.g. "I am willing to relocate"
         if (YES.test(String(want)) && !el.checked) { click(el); mark(el, '#1f8a4c'); result.filled.push({ label: d.q.slice(0, 80), key }) }
@@ -753,6 +1201,13 @@ export async function fillPage(data, opts) {
     if (A.id) result.used.push(A.id)
     const current = el.tagName === 'SELECT' ? (el.selectedIndex > 0 ? el.value : '') : el.value
     if (current && !opts.overwrite) continue
+    if (want && conf === 'suggest') {
+      const sa = A, sq = d.q, sk = key
+      suggest(sq, sa, async () => { conf = 'sure'; const ok = fillBox(el, sk, sa.want, sq, 60); if (ok) UI.filled++; return ok }, fieldId(el), el.tagName === 'SELECT' ? 'select' : 'text')
+      conf = 'sure'
+      if (isRequired(el)) { result.needs.push(d.q.slice(0, 80) || el.name); mark(el, '#b7791f') }
+      continue
+    }
     // date of birth as separate Day / Month / Year boxes: each gets its part
     let partW = null
     const dob = key === 'dob' && String(want || '').match(/(\d{4})-(\d{2})-(\d{2})/)
@@ -770,15 +1225,17 @@ export async function fillPage(data, opts) {
     }
     if (el.tagName === 'SELECT') {
       const W = partW || wantsFor(key, want)
-      const hit = bestOption([...el.options].filter((o) => o.value !== ''), W, (o) => o.text)
+      const hit = bestOption([...el.options].filter((o) => o.value !== ''), W, (o) => o.text, conf === 'guess' ? 80 : 60)
       if (hit) {
         if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
         setValue(el, hit.item.value); mark(el, '#1f8a4c', d.q.slice(0, 80)); result.filled.push({ label: d.q.slice(0, 80), key: key || 'answer bank' })
-      } else { result.needs.push(d.q.slice(0, 80)); mark(el, '#b7791f') }
+      } else { conf = 'sure'; result.needs.push(d.q.slice(0, 80)); mark(el, '#b7791f') }
       continue
     }
     const v = partW ? want : fmtFor(el, key, want)
     if (!v) continue
+    // an answer that does not fit the box (a yes / no where a number is asked) is never typed
+    if (!fits(el, d.q, v)) { conf = 'sure'; if (isRequired(el)) { result.needs.push(d.q.slice(0, 80) || el.name); mark(el, '#b7791f') } continue }
     setValue(el, v)
     counted(el)
     mark(el, '#1f8a4c', d.q.slice(0, 80))
@@ -788,35 +1245,37 @@ export async function fillPage(data, opts) {
 
   // Yes / No questions drawn as two buttons (Ashby): press the button that answers. Only groups
   // whose every button is an answer word, so no other button on the page is ever pressed.
-  const ANSWER_BTN = /^(yes|no|maybe|not sure|prefer not to say)$/i
   const isPressed = (b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true'
     || /(^|[\s_-])(active|selected|checked|is-selected|pressed)([\s_-]|$)/i.test(String(b.className || ''))
   const btnGroups = new Set()
   for (const b of deepAll('button, [role=button], [role=radio]')) {
     if (!ANSWER_BTN.test(textOf(b).trim()) || !shown(b) || btnGroups.has(b.parentElement)) continue
-    const grp = b.parentElement
-    btnGroups.add(grp)
-    const btns = [...grp.children].filter((x) => x.matches('button, [role=button], [role=radio]') && shown(x))
-    if (btns.length < 2 || btns.length > 4 || !btns.every((x) => ANSWER_BTN.test(textOf(x).trim()) && (x.type || '').toLowerCase() !== 'submit')) continue
+    const g = answerGroup(b)
+    btnGroups.add(b.parentElement)
+    if (!g) continue
+    const { grp, btns } = g
     if (btns.some(isPressed) || closestDeep(grp, '[data-jr-entry-box]') || (opts.auto && grp.dataset.jrSeen)) continue
     grp.dataset.jrSeen = '1'
-    let q = stripQ(grp.getAttribute('aria-label')) || stripQ(byIds(grp.getAttribute('aria-labelledby'), grp))
-    if (!q) {
-      for (let n = grp.parentElement, i = 0; n && i < 3 && !q; n = n.parentElement, i++) {
-        let t = norm(plainText(n))
-        for (const x of btns) { const l = norm(textOf(x)); const at = t.lastIndexOf(l); if (at >= 0) t = `${t.slice(0, at)} ${t.slice(at + l.length)}` }
-        t = stripQ(t)
-        if (/[a-z]{3}/.test(t) && t.length < 300) q = t
-      }
-    }
-    // not a question of the application: cookies, "was this helpful?", newsletters, consent
-    if (!q || /cookie|consent|agree|accept|privacy|terms|newsletter|marketing|subscribe|notification|helpful|feedback/.test(q)) continue
+    const q = btnQuestion(grp, btns)
+    if (!q) continue
     const key = keyFor(q, '')
     if (key === 'NEVER') { result.skipped.push(q.slice(0, 80)); continue }
     const A = answerFor(q, '', '', key)
     if (A.id) result.used.push(A.id)
+    if (A.want && conf === 'suggest') {
+      const sa = A, sq = q
+      suggest(sq, sa, async () => {
+        conf = 'sure'
+        const h = bestOption(btns, { wants: [sa.want] }, (x) => textOf(x))
+        if (!h || !h.item.isConnected) return false
+        press(h.item); mark(h.item, '#1f8a4c', sq.slice(0, 80)); UI.filled++
+        return true
+      }, '', 'buttons')
+      conf = 'sure'
+      continue
+    }
     if (!A.want) { if (/\*/.test(textOf(grp.parentElement))) result.needs.push(q.slice(0, 80)); continue }
-    const hit = bestOption(btns, { wants: [A.want] }, (x) => textOf(x))
+    const hit = bestOption(btns, { wants: [A.want] }, (x) => textOf(x), conf === 'guess' ? 80 : 60)
     if (!hit) { result.needs.push(q.slice(0, 80)); continue }
     press(hit.item)
     mark(hit.item, '#1f8a4c', q.slice(0, 80))
@@ -869,12 +1328,12 @@ export async function fillPage(data, opts) {
   // Open a custom dropdown, type the start of the answer and click the best option.
   // want: your answer, or { wants: [...other ways to say it], not, guessFrom }.
   // Returns the picked option's text ('' when nothing fits: the list is closed again).
-  async function choose(ctrl, inp, want, exact = false) {
+  async function choose(ctrl, inp, want, exact = false, min = null) {
     const W = typeof want === 'object' ? want : { wants: [want], not: null }
     ctrl.scrollIntoView({ block: 'center' })
     press(inp || ctrl)
     if (inp) inp.focus()
-    await sleep(350)
+    await waitFor(() => optsShown().length || listNotice() || listOpen(), 400)
     // type only into this dropdown's own search box, never into another field of the form
     const act = document.activeElement
     const actOk = act && act.tagName === 'INPUT' && !act.readOnly && (act === inp || ctrl.contains(act) || (!fields.includes(act) && !act.dataset.jrEntry))
@@ -887,9 +1346,8 @@ export async function fillPage(data, opts) {
       typeIn.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
       typeIn.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: t.slice(-1) || 'a' }))
     }
-    const pick = () => {
-      const shownOpts = [...document.querySelectorAll(OPTION)].filter((o) => shown(o) && !o.closest('select') && o.getAttribute('aria-disabled') !== 'true')
-      const hit = bestOption(shownOpts, W, textOf, exact ? 100 : 60)
+    const pick = (list) => {
+      const hit = bestOption(list, W, textOf, min ?? (exact ? 100 : 60))
       if (hit) pickedWay = hit.i
       return hit ? hit.item : null
     }
@@ -897,23 +1355,45 @@ export async function fillPage(data, opts) {
     // your own first word, then the whole list, then the first words of the other ways
     const attempts = exact ? words.slice(0, 1) : [words[0], '', ...words.slice(1, 3)]
     for (const attempt of attempts) {
-      if (typeIn) { setText(attempt || ''); await sleep(exact ? 400 : 600) }
-      for (let i = 0; i < (exact ? 3 : 6) && !opt; i++) { opt = pick(); if (!opt) await sleep(exact ? 150 : 250) }
+      if (typeIn) setText(attempt || '')
+      opt = await settlePick(pick, exact ? 800 : 1500)
       if (opt || !typeIn) break
     }
     if (opt) {
       opt.scrollIntoView({ block: 'nearest' })
       const text = norm(textOf(opt)) || '1'
       press(opt)
-      await sleep(300)
+      await waitFor(() => !opt.isConnected || !shown(opt) || filledText(ctrl), 300)
       return text
     }
     if (typeIn) setText('')
     const escTo = document.activeElement || document.body
     escTo.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await sleep(150)
+    await waitFor(() => !optsShown().length, 150)
     return ''
+  }
+  // the options a dropdown shows now; its "Loading..." / "No options" notes
+  const optsShown = () => [...document.querySelectorAll(OPTION)].filter((o) => shown(o) && !o.closest('select') && o.getAttribute('aria-disabled') !== 'true')
+  const NOTICE = '[class*="menu-notice"], [class*="noOptions"], [class*="no-options"], [class*="loading"], .select2-results__message, .ng-option-disabled, [class*="MuiAutocomplete-loading"]'
+  const listNotice = () => [...document.querySelectorAll(NOTICE)].find((n) => shown(n)) || null
+  const isLoading = () => { const n = listNotice(); return !!n && /loading|searching|please wait/i.test(textOf(n) + ' ' + n.className) }
+  // after typing: take the best option as soon as the list has settled (unchanged twice in a
+  // row, not loading); give up early when it says it has nothing
+  async function settlePick(pick, max) {
+    const t0 = performance.now()
+    let last = '', same = 0
+    while (performance.now() - t0 < max) {
+      await sleep(25)
+      const o = optsShown()
+      const sig = `${o.length}|${o.slice(0, 3).map(textOf).join('|')}`
+      if (sig === last) same++
+      else { same = 0; last = sig }
+      if (isLoading()) continue
+      if (same >= 1 && o.length) { const hit = pick(o); if (hit) return hit }
+      if (same >= 2 && !o.length && listNotice()) return null
+    }
+    return pick(optsShown())
   }
   // A dropdown that takes several answers (skills): pick each of your skills the list has,
   // matched exactly, up to 8.
@@ -921,11 +1401,12 @@ export async function fillPage(data, opts) {
     // look at the whole list once, then pick only the skills it has
     press(inp || ctrl)
     if (inp) inp.focus()
-    await sleep(400)
+    await waitFor(() => optsShown().length, 400)
+    await sleep(50)
     const texts = [...document.querySelectorAll(OPTION)].filter((o) => shown(o) && !o.closest('select')).map((o) => textOf(o))
     ;(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', code: 'Escape', keyCode: 27 }))
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await sleep(150)
+    await waitFor(() => !optsShown().length, 150)
     const todo = texts.length ? list.filter((w) => texts.some((t) => optionScore(t, w) >= 100)) : list.slice(0, 5)
     const picked = []
     for (const w of todo.slice(0, 8)) {
@@ -947,11 +1428,26 @@ export async function fillPage(data, opts) {
     const A = answerFor(q, d.attrs, fieldId(inp) || ctrl.id || '', key)
     const want = A.want
     if (A.id) result.used.push(A.id)
+    if (want && conf === 'suggest') {
+      const sa = A, sq = q, sk = key
+      suggest(sq, sa, async () => {
+        conf = 'sure'
+        const p = await choose(ctrl, inp, wantsFor(sk, sa.want))
+        if (!p) return false
+        mark(ctrl, '#1f8a4c', sq.slice(0, 80)); ctrl.dataset.jrFilled = p; UI.filled++
+        return true
+      }, fieldId(inp) || ctrl.id || '', 'combo')
+      conf = 'sure'
+      if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') }
+      continue
+    }
     if (!want) { if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') } continue }
+    const guessing = conf === 'guess'
     const W = wantsFor(key, want)
     const many = key === 'skills_line' && /,/.test(String(want)) && isMulti(ctrl)
     pickedWay = 0
-    const picked = many ? await chooseMany(ctrl, inp, String(want).split(',').map((x) => x.trim()).filter(Boolean)) : await choose(ctrl, inp, W)
+    const picked = many ? await chooseMany(ctrl, inp, String(want).split(',').map((x) => x.trim()).filter(Boolean)) : await choose(ctrl, inp, W, false, guessing ? 80 : null)
+    if (guessing) conf = 'guess'
     if (W.guessFrom && pickedWay >= W.guessFrom) conf = 'guess'
     if (picked) {
       mark(ctrl, '#1f8a4c', q.slice(0, 80))
@@ -1046,8 +1542,8 @@ export async function fillPage(data, opts) {
     const before = new Set([...document.querySelectorAll(POPUP)].filter(shownBox))
     el.scrollIntoView({ block: 'center' })
     press(el); el.focus()
-    await sleep(250)
     const hasMonths = (p) => shownBox(p) && /jan/i.test(textOf(p)) && /dec/i.test(textOf(p))
+    await waitFor(() => [...document.querySelectorAll(POPUP)].some((p) => !before.has(p) && hasMonths(p)), 400)
     let pop = [...document.querySelectorAll(POPUP)].find((p) => !before.has(p) && hasMonths(p))
     for (let n = el.parentElement, i = 0; !pop && n && i < 6; n = n.parentElement, i++) pop = [...n.querySelectorAll(POPUP)].find(hasMonths)
     if (!pop) return false
@@ -1068,7 +1564,7 @@ export async function fillPage(data, opts) {
       return false
     }
     press(opt)
-    await sleep(200)
+    await waitFor(() => !!el.value, 300)
     return !!el.value
   }
   async function setDate(el, iso, q) {
@@ -1189,7 +1685,7 @@ export async function fillPage(data, opts) {
         done(ctrl, q, isDate(f) ? 'date' : 'near')
       } else { conf = 'sure'; result.needs.push(`${label}: ${q}`.slice(0, 80)); mark(ctrl, '#b7791f') }
     }
-    await sleep(100)
+    await sleep(50)
     // (a dropdown's search box is empty once you pick: what counts is what it shows)
     const missing = inputsOf(blk).filter((x) => isRequired(x) && x.type !== 'checkbox' && x.type !== 'radio' && !keyFilled(x))
     if (missing.length) {
@@ -1206,10 +1702,7 @@ export async function fillPage(data, opts) {
     }
     if (!save) return true
     save.click()
-    for (let t = 0; t < 12; t++) {
-      await sleep(200)
-      if (!els.some((x) => x.isConnected && visible(x))) return true
-    }
+    if (await waitFor(() => !els.some((x) => x.isConnected && visible(x)), 2400, 40)) return true
     result.needs.push(`${label}: check the block and press ${textOf(save).trim()}`)
     return false
   }
@@ -1227,10 +1720,7 @@ export async function fillPage(data, opts) {
         if (sec.btn.disabled || sec.btn.getAttribute('aria-disabled') === 'true' || !sec.btn.isConnected) break
         sec.btn.scrollIntoView({ block: 'center' })
         sec.btn.click()
-        for (let t = 0; t < 15 && !blk; t++) {
-          await sleep(200)
-          blk = blocksIn(sec.box, sec.kind).find((b) => !keyFilled(b.key))
-        }
+        blk = await waitFor(() => blocksIn(sec.box, sec.kind).find((b) => !keyFilled(b.key)), 3000, 40)
         if (!blk) break
       }
       tried.add(id)
@@ -1239,6 +1729,8 @@ export async function fillPage(data, opts) {
   }
 
   } finally { window.__jrFilling = false }
+  UI.filled += result.filled.length + (result.resume ? 1 : 0)
+  if (result.filled.length || result.needs.length || result.suggested.length || UI.sugg.length) renderUI()
   for (const el of deepAll('input, textarea, select')) el.dataset.jrSeen = '1'
   return result
 }

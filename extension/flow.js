@@ -58,13 +58,13 @@ export async function autofill(tabId, { resumeId, company, title, overwrite, wat
     func: fillPage,
     args: [data, { resume, company, title, overwrite: !!overwrite, watch: !!watch, auto: !!auto }],
   })
-  const out = { filled: [], needs: [], skipped: [], long: [], resume: '', guessed: [], used: [] }
+  const out = { filled: [], needs: [], skipped: [], long: [], resume: '', guessed: [], used: [], suggested: [] }
   for (const r of runs) {
     const x = r.result
     if (!x) continue
     out.filled.push(...x.filled); out.needs.push(...x.needs)
     out.skipped.push(...x.skipped); out.long.push(...x.long)
-    out.guessed.push(...(x.guessed || [])); out.used.push(...(x.used || []))
+    out.guessed.push(...(x.guessed || [])); out.used.push(...(x.used || [])); out.suggested.push(...(x.suggested || []))
     out.resume = out.resume || x.resume
   }
   if (out.used.length) api('/api/apply/used', { ids: [...new Set(out.used)] }).catch(() => {})
