@@ -139,8 +139,10 @@ def save_key(data_home: Path, key: str, models: str | None = None) -> Path:
     return path
 
 
-SOURCE_KEYS = ("BRAVE_API_KEY", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY",
-               "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD")
+MAIL_SLOTS = 4  # how many mailboxes Job Radar can read (slot 1 has no number suffix)
+MAIL_KEYS = tuple(k + ("" if n == 1 else f"_{n}") for n in range(1, MAIL_SLOTS + 1)
+                  for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"))
+SOURCE_KEYS = ("BRAVE_API_KEY", "RAPIDAPI_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY", *MAIL_KEYS)
 
 
 def save_values(data_home: Path, values: dict[str, str]) -> Path:
@@ -152,7 +154,7 @@ def save_values(data_home: Path, values: dict[str, str]) -> Path:
         if k not in SOURCE_KEYS:
             raise ValueError(f"unknown setting {k}")
         v = (v or "").strip().strip('"').strip("'")
-        if k == "GMAIL_APP_PASSWORD":
+        if k.startswith("GMAIL_APP_PASSWORD"):
             v = v.replace(" ", "")
         if re.search(r"\s", v):
             raise ValueError(f"{k} must not contain spaces or line breaks")

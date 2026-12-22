@@ -4,6 +4,7 @@ import {
   Settings, Sun, Sunrise, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
+import { MailBell } from './MailBell.jsx'
 import ProfileTab from './ProfileTab.jsx'
 import PrivateTab from './PrivateTab.jsx'
 import ItJobs from './ItJobs.jsx'
@@ -47,8 +48,9 @@ export default function App() {
   const [error, setError] = useState('')
   const [toasts, setToasts] = useState([])
   const [sched, setSched] = useState(null)
-  const [mailNew, setMailNew] = useState(0)
-  const loadMail = useCallback(() => get('/api/inbox/summary').then((m) => setMailNew(m.unseen_important || 0)).catch(() => {}), [])
+  const [mail, setMail] = useState(null)
+  const mailNew = mail?.unseen_important || 0
+  const loadMail = useCallback(() => get('/api/inbox/summary').then(setMail).catch(() => {}), [])
   useEffect(() => { loadMail() }, [loadMail])
   const loadSched = useCallback(() => get('/api/schedule').then(setSched).catch(() => {}), [])
   useEffect(() => { loadSched(); const t = setInterval(loadSched, 60000); return () => clearInterval(t) }, [loadSched])
@@ -61,8 +63,9 @@ export default function App() {
     loadSched()
     if (ev.type === 'inbox_changed') { loadMail(); return }
     if (ev.type === 'job_email') {
-      const text = `${ev.label}${ev.company ? ' · ' + ev.company : ''}: ${ev.subject}`
+      const text = `${ev.label}${ev.company ? ' · ' + ev.company : ''}: ${ev.subject}${ev.account ? ` (${ev.account})` : ''}`
       toast(text, 'good')
+      loadMail()
       if ('Notification' in window && Notification.permission === 'granted') {
         const n = new Notification('Job Radar: important job email', { body: text, icon: '/favicon.png' })
         n.onclick = () => { window.focus(); go('mail') }
@@ -145,6 +148,7 @@ export default function App() {
                 : 'Auto search off'}
             </span>
           )}
+          <MailBell mail={mail} go={go} reload={loadMail} />
           <button className="icon-btn" title="Light / dark" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>

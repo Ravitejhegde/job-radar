@@ -268,15 +268,36 @@ def _select(imap: imaplib.IMAP4, folder: str) -> None:
 def fetch_alerts(
     days: int = 2, max_messages: int = 60, folder: str = "[Gmail]/All Mail"
 ) -> list[SourceResult]:
-    """Read recent alert emails. Needs GMAIL_ADDRESS and GMAIL_APP_PASSWORD."""
-    user = os.environ.get("GMAIL_ADDRESS", "").strip()
-    password = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
+    """Read recent alert emails from every mailbox set up (GMAIL_ADDRESS, GMAIL_ADDRESS_2...)."""
+    from radar.inbox import accounts
+
+    accs = [a for a in accounts() if a.password] or [None]
+    merged: dict[str, SourceResult] = {}
+    for a in accs:
+        part = _fetch_one(a.user if a else "", a.password if a else "", days, max_messages,
+                          folder if not a or a.host == "imap.gmail.com" else "INBOX",
+                          a.host if a else IMAP_HOST)
+        for r in part:
+            m = merged.get(r.source)
+            if m is None:
+                merged[r.source] = r
+                continue
+            m.calls += r.calls
+            have = {j.source_job_id for j in m.jobs}
+            m.jobs += [j for j in r.jobs if j.source_job_id not in have]
+            if r.error and not m.error:
+                m.error = r.error
+    return list(merged.values())
+
+
+def _fetch_one(user: str, password: str, days: int, max_messages: int, folder: str,
+               host: str = IMAP_HOST) -> list[SourceResult]:
     if not user or not password:
         return [SourceResult(NAME, "inbox", error="GMAIL_ADDRESS / GMAIL_APP_PASSWORD not set")]
     since = (datetime.now(UTC) - timedelta(days=days)).strftime("%d-%b-%Y")
     results = {site: SourceResult(f"{site}_alert", "inbox") for site in SENDERS}
     try:
-        with imaplib.IMAP4_SSL(IMAP_HOST) as imap:
+        with imaplib.IMAP4_SSL(host) as imap:
             imap.login(user, password)
             _select(imap, folder)
             for site in SENDERS:

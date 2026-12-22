@@ -245,9 +245,9 @@ class Task:
         if self.name == "inbox_scan":
             for line in self.output.splitlines():
                 if line.startswith("IMPORTANT|"):
-                    _, label, company, subject = (line.split("|", 3) + ["", "", ""])[:4]
+                    _, label, company, account, subject = (line.split("|", 4) + [""] * 4)[:5]
                     BUS.publish({"type": "job_email", "label": label, "company": company,
-                                 "subject": subject})
+                                 "account": account, "subject": subject})
 
     def state(self) -> dict[str, Any]:
         return {"name": self.name, "running": self.running, "started": self.started,
@@ -1585,7 +1585,8 @@ def application_email_scan(days: int = 14) -> dict[str, Any]:
 
 
 @app.get("/api/inbox")
-def inbox_list(view: str = "important", q: str = "", days: int = 30) -> dict[str, Any]:
+def inbox_list(view: str = "important", q: str = "", days: int = 30,
+               account: str = "") -> dict[str, Any]:
     """Important job emails found in your mailbox: shortlisted, interviews, tests, offers,
     recruiter messages, government updates and new openings. Read-only, all on this PC."""
     from radar import inbox
@@ -1593,14 +1594,16 @@ def inbox_list(view: str = "important", q: str = "", days: int = 30) -> dict[str
     _env()
     con = inbox.connect(Paths.inbox_db)
     try:
-        items = inbox.listing(con, view, max(1, min(days, 365)), q.strip())
+        items = inbox.listing(con, view, max(1, min(days, 365)), q.strip(), account.strip())
         c = inbox.counts(con, max(1, min(days, 365)))
     finally:
         con.close()
     user, _, host, _ = inbox.mail_settings()
     t = TASKS.get("inbox_scan")
+    accs = [{"slot": a.slot, "address": a.user, "has_password": bool(a.password),
+             "last": c["accounts"].get(a.user.lower())} for a in inbox.accounts()]
     return {"configured": inbox.is_configured(), "address": user, "host": host,
-            "items": items, "counts": c, "running": bool(t and t.running),
+            "accounts": accs, "items": items, "counts": c, "running": bool(t and t.running),
             "categories": {k: v[0] for k, v in inbox.CATEGORIES.items()}}
 
 
@@ -1610,16 +1613,71 @@ def inbox_summary() -> dict[str, Any]:
     from radar import inbox
 
     if not Paths.inbox_db.exists():
-        return {"important": 0, "unseen_important": 0, "top": []}
+        return {"important": 0, "unseen_important": 0, "top": [], "recent": []}
     con = inbox.connect(Paths.inbox_db)
     try:
         c = inbox.counts(con, 14)
-        top = inbox.listing(con, "important", 14)[:3]
+        top = inbox.listing(con, "important", 14)[:12]
     finally:
         con.close()
+    keys = ("msgid", "label", "company", "subject", "received", "category", "account", "seen",
+            "open_url", "when_text")
     return {"important": c["important"], "unseen_important": c["unseen_important"],
-            "top": [{k: r[k] for k in ("label", "company", "subject", "received", "category")}
-                    for r in top]}
+            "top": [{k: r[k] for k in keys} for r in top[:3]],
+            "recent": [{k: r[k] for k in keys} for r in top]}
+
+
+class MailAccountIn(BaseModel):
+    address: str
+    password: str = ""
+
+
+@app.get("/api/inbox/accounts")
+def inbox_accounts() -> dict[str, Any]:
+    from radar import inbox
+
+    _env()
+    return {"max": envfile.MAIL_SLOTS,
+            "accounts": [{"slot": a.slot, "address": a.user, "has_password": bool(a.password)}
+                         for a in inbox.accounts()]}
+
+
+@app.post("/api/inbox/accounts")
+def inbox_add_account(body: MailAccountIn) -> dict[str, Any]:
+    """Add a mailbox (or a new app password for one already added). Saved only in the
+    data-home .env on this PC; the password is never sent back to the page."""
+    from radar import inbox
+
+    _env()
+    addr = body.address.strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", addr, re.I):
+        raise HTTPException(400, "That does not look like an email address.")
+    pw = body.password.replace(" ", "").strip()
+    if len(pw) < 12:
+        raise HTTPException(400, "Paste the 16-letter app password from Google (not your "
+                                 "normal password).")
+    accs = inbox.accounts()
+    same = next((a for a in accs if a.user.lower() == addr.lower()), None)
+    used = {a.slot for a in accs}
+    slot = same.slot if same else next((n for n in range(1, envfile.MAIL_SLOTS + 1)
+                                        if n not in used), None)
+    if slot is None:
+        raise HTTPException(400, f"Up to {envfile.MAIL_SLOTS} mailboxes. Remove one first.")
+    sfx = "" if slot == 1 else f"_{slot}"
+    envfile.save_values(Paths.home, {f"GMAIL_ADDRESS{sfx}": addr,
+                                     f"GMAIL_APP_PASSWORD{sfx}": pw})
+    _task("inbox_scan").start()
+    return {"ok": True, "slot": slot}
+
+
+@app.delete("/api/inbox/accounts/{slot}")
+def inbox_remove_account(slot: int) -> dict[str, Any]:
+    """Stop reading a mailbox. Emails already found from it stay until you mark them done."""
+    if not 1 <= slot <= envfile.MAIL_SLOTS:
+        raise HTTPException(404, "no such mailbox")
+    sfx = "" if slot == 1 else f"_{slot}"
+    envfile.save_values(Paths.home, {f"GMAIL_ADDRESS{sfx}": "", f"GMAIL_APP_PASSWORD{sfx}": ""})
+    return {"ok": True}
 
 
 class InboxMark(BaseModel):
@@ -1812,7 +1870,7 @@ def source_keys() -> dict[str, Any]:
     out = {}
     for k in envfile.SOURCE_KEYS:
         v = os.environ.get(k, "").strip()
-        out[k] = {"set": bool(v), "hint": (v[:3] + "…" + v[-2:]) if len(v) > 8 and k != "GMAIL_APP_PASSWORD" else ("set" if v else "")}
+        out[k] = {"set": bool(v), "hint": (v[:3] + "…" + v[-2:]) if len(v) > 8 and "PASSWORD" not in k else ("set" if v else "")}
     used = {n: quota.remaining(n, 10**6) for n in ("brave", "jsearch", "adzuna")}
     return {"keys": out, "used_today": {n: 10**6 - left for n, left in used.items()}}
 

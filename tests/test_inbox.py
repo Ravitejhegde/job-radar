@@ -192,3 +192,74 @@ def test_wrong_password_message(tmp_path, monkeypatch):
     monkeypatch.setattr(inbox.imaplib, "IMAP4_SSL", lambda *a, **k: FakeImap([]))
     out = inbox.run(tmp_path / "inbox.db")
     assert "App password" in out["error"]
+
+
+def test_two_mailboxes(client, monkeypatch):  # noqa: F811
+    """Both Gmail accounts are read; each email remembers which mailbox it came from, and one
+    mailbox with a wrong password does not stop the other."""
+    from datetime import UTC, datetime
+    from email.utils import format_datetime
+
+    def fresh(c, n):
+        m = _msg(*c[:3], mid=f"<{n}@x>")
+        del m["Date"]
+        m["Date"] = format_datetime(datetime.now(UTC))
+        return m
+
+    boxes = {"one@gmail.com": [fresh(CASES[0], 1), fresh(CASES[9], 2)],
+             "two@gmail.com": [fresh(CASES[2], 3), fresh(CASES[6], 4)]}
+
+    class Box(FakeImap):
+        def login(self, u, p):
+            if p != "goodpassword":
+                raise inbox.imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials")
+            self.msgs = boxes[u]
+
+    monkeypatch.setenv("GMAIL_ADDRESS", "one@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD", "goodpassword")
+    monkeypatch.setenv("GMAIL_ADDRESS_2", "two@gmail.com")
+    monkeypatch.setenv("GMAIL_APP_PASSWORD_2", "good password".replace(" ", ""))
+    monkeypatch.setattr(inbox.imaplib, "IMAP4_SSL", lambda *a, **k: Box([]))
+    monkeypatch.setattr(api.Paths, "inbox_db", api.Paths.home / "inbox.db")
+    assert [a.user for a in inbox.accounts()] == ["one@gmail.com", "two@gmail.com"]
+    out = inbox.run(api.Paths.inbox_db)
+    assert out["error"] is None and out["new"] == 3
+    assert {f["account"] for f in out["important_new"]} == {"one@gmail.com", "two@gmail.com"}
+    r = client.get("/api/inbox").json()
+    assert {i["account"] for i in r["items"]} == {"one@gmail.com", "two@gmail.com"}
+    assert len(r["accounts"]) == 2 and all(a["last"]["ok"] for a in r["accounts"])
+    two = client.get("/api/inbox?account=two@gmail.com").json()["items"]
+    assert {i["account"] for i in two} == {"two@gmail.com"}
+    assert "authuser=two%40gmail.com" in two[0]["open_url"]
+    s = client.get("/api/inbox/summary").json()
+    assert s["unseen_important"] == 3 and len(s["recent"]) == 3
+
+    monkeypatch.setenv("GMAIL_APP_PASSWORD_2", "wrongpassword")
+    out = inbox.run(api.Paths.inbox_db)
+    assert "two@gmail.com" in out["error"] and out["read"] >= 0
+
+
+def test_add_and_remove_mailbox(client, monkeypatch):  # noqa: F811
+    for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "GMAIL_ADDRESS_2", "GMAIL_APP_PASSWORD_2"):
+        monkeypatch.delenv(k, raising=False)
+    api.Paths.home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(api, "_task", lambda name: type("T", (), {"start": lambda self: None})())
+    monkeypatch.setattr(api, "_env", lambda: None)
+    assert client.post("/api/inbox/accounts", json={"address": "one@gmail.com",
+                                                    "password": "short"}).status_code == 400
+    assert client.post("/api/inbox/accounts", json={"address": "one@gmail.com",
+                       "password": "abcd efgh ijkl mnop"}).json()["slot"] == 1
+    assert client.post("/api/inbox/accounts", json={"address": "two@gmail.com",
+                       "password": "qrst uvwx yzab cdef"}).json()["slot"] == 2
+    # same address again just replaces its password
+    assert client.post("/api/inbox/accounts", json={"address": "TWO@gmail.com",
+                       "password": "zzzz zzzz zzzz zzzz"}).json()["slot"] == 2
+    env = (api.Paths.home / ".env").read_text()
+    assert "GMAIL_ADDRESS_2=TWO@gmail.com" in env and "GMAIL_APP_PASSWORD_2=zzzzzzzzzzzzzzzz" in env
+    got = client.get("/api/inbox/accounts").json()["accounts"]
+    assert [a["slot"] for a in got] == [1, 2] and "password" not in str(got).replace("has_password", "")
+    client.delete("/api/inbox/accounts/1")
+    got = client.get("/api/inbox/accounts").json()["accounts"]
+    assert [a["address"] for a in got] == ["TWO@gmail.com"]
+    assert client.post("/api/inbox/accounts", json={"address": "three@gmail.com",
+                       "password": "abcdabcdabcdabcd"}).json()["slot"] == 1

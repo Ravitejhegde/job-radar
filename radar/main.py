@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from radar.config import Config, load_config
+from radar.envfile import MAIL_KEYS
 from radar.emailer import MailSettings, build_email, send_email
 from radar.fetch import enrich_smartrecruiters, fetch_all
 from radar.health import source_health, warnings
@@ -125,7 +126,8 @@ def main(argv: list[str] | None = None) -> int:
 
     import os
 
-    if cfg.alerts.enabled and os.environ.get("GMAIL_APP_PASSWORD", "").strip():
+    if cfg.alerts.enabled and any(
+            os.environ.get(k, "").strip() for k in MAIL_KEYS if "PASSWORD" in k):
         results.extend(
             gmail_alerts.fetch_alerts(
                 cfg.alerts.days, cfg.alerts.max_messages_per_site, cfg.alerts.folder

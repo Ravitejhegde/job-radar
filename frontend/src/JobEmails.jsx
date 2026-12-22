@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { BadgeCheck, CalendarClock, CheckCircle2, ExternalLink, Landmark, Mail, MailCheck, Megaphone, RotateCcw, Search, Star, UserRound, XCircle } from 'lucide-react'
-import { get, post } from './api.js'
+import { BadgeCheck, CalendarClock, CheckCircle2, ExternalLink, Landmark, Mail, MailCheck, Megaphone, Plus, RotateCcw, Search, Star, Trash2, UserRound, XCircle } from 'lucide-react'
+import { del, get, post } from './api.js'
 import { Field, PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
 
 const VIEWS = [
@@ -24,34 +24,59 @@ const LOOK = {
 }
 const STATUS_LABEL = { interview: 'Interview', assessment: 'Online test', offer: 'Offer', rejected: 'Rejected' }
 
-function Setup({ onSaved }) {
+function Mailboxes({ accounts, onSaved, open: startOpen }) {
+  const [open, setOpen] = useState(startOpen)
   const [addr, setAddr] = useState('')
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
   const save = async (e) => {
     e.preventDefault()
     try {
-      await post('/api/sources/keys', { values: { GMAIL_ADDRESS: addr.trim(), GMAIL_APP_PASSWORD: pw.trim() } })
-      setMsg('Saved. Reading your mail now…')
-      await post('/api/tasks/inbox_scan')
+      await post('/api/inbox/accounts', { address: addr.trim(), password: pw.trim() })
+      setMsg(`Saved ${addr.trim()}. Reading its mail now…`); setAddr(''); setPw('')
       onSaved()
     } catch (err) { setMsg(err.message) }
   }
+  const remove = async (a) => {
+    if (!window.confirm(`Stop reading ${a.address}? Emails already found stay here.`)) return
+    await del(`/api/inbox/accounts/${a.slot}`); onSaved()
+  }
   return (
     <section className="card">
-      <h3><Mail size={16} /> Connect your Gmail (one time, about 2 minutes)</h3>
-      <p>Job Radar reads your mail <b>only on this PC</b>, read-only: it never marks mail as read, moves, deletes or sends anything, and no email text goes to AI or any website.</p>
-      <ol className="steps">
-        <li>Open <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">2-Step Verification</a> and turn it on if it is off.</li>
-        <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App passwords</a>, type the name <code>Job Radar</code> and press Create.</li>
-        <li>Copy the 16-letter password Google shows and paste it below with your Gmail address.</li>
-      </ol>
-      <p className="muted small">ಕನ್ನಡ: ನಿಮ್ಮ Google ಖಾತೆಯಲ್ಲಿ 2-Step Verification ಆನ್ ಮಾಡಿ, ನಂತರ App passwords ನಲ್ಲಿ “Job Radar” ಎಂದು ಹೆಸರು ಕೊಟ್ಟು Create ಒತ್ತಿ. ಬಂದ 16 ಅಕ್ಷರಗಳ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಕೆಳಗೆ ಹಾಕಿ. ನಿಮ್ಮ ಸಾಮಾನ್ಯ Gmail ಪಾಸ್‌ವರ್ಡ್ ಬೇಡ. ಮೇಲ್ ನಿಮ್ಮ PC ಯಲ್ಲೇ ಓದಲಾಗುತ್ತದೆ, ಎಲ್ಲೂ ಕಳುಹಿಸುವುದಿಲ್ಲ.</p>
-      <form className="grid" onSubmit={save}>
-        <Field label="Gmail address"><input type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@gmail.com" /></Field>
-        <Field label="App password (16 letters, not your normal password)"><input type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="abcd efgh ijkl mnop" /></Field>
-        <div><button className="primary" disabled={!addr.includes('@') || pw.replace(/\s/g, '').length < 12}>Save and scan my mail</button> <span className="note">{msg}</span></div>
-      </form>
+      <div className="row" style={{ margin: 0, alignItems: 'center' }}>
+        <h3 style={{ margin: 0 }}><Mail size={16} /> Mailboxes ({accounts.length})</h3>
+        <span className="spacer" />
+        {!startOpen && <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Close' : <><Plus size={14} /> Add or change a mailbox</>}</button>}
+      </div>
+      {accounts.map((a) => (
+        <div key={a.slot} className="mailbox-row">
+          <b>{a.address}</b>
+          {!a.has_password ? <span className="pill warn">app password missing</span>
+            : !a.last ? <span className="pill neutral">not checked yet</span>
+            : a.last.ok ? <span className="pill good">checked {timeAgo(a.last.at)} · {a.last.found} job emails</span>
+            : <span className="pill bad" title={a.last.error}>login failed</span>}
+          {a.last && !a.last.ok && <span className="error small">{a.last.error}</span>}
+          <span className="spacer" />
+          <button className="ghost small" onClick={() => remove(a)}><Trash2 size={14} /> Remove</button>
+        </div>
+      ))}
+      {(open || startOpen) && (
+        <>
+          <p>Add each Gmail account here (up to 4), each with <b>its own</b> app password. Job Radar reads them <b>only on this PC</b>, read-only: it never marks mail as read, moves, deletes or sends anything, and no email text goes to AI or any website.</p>
+          <ol className="steps">
+            <li>Sign in to that Gmail account and open <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">2-Step Verification</a>; turn it on if it is off.</li>
+            <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App passwords</a>, type the name <code>Job Radar</code> and press Create.</li>
+            <li>Paste that account's address and the 16-letter password below. Repeat for your other account.</li>
+          </ol>
+          <p className="muted small">ಕನ್ನಡ: ಪ್ರತಿ Gmail ಖಾತೆಗೂ ಬೇರೆ app password ಬೇಕು. ಆ ಖಾತೆಗೆ sign in ಮಾಡಿ, 2-Step Verification ಆನ್ ಮಾಡಿ, App passwords ನಲ್ಲಿ “Job Radar” ಎಂದು Create ಒತ್ತಿ. ಆ address ಮತ್ತು 16 ಅಕ್ಷರಗಳ password ಕೆಳಗೆ ಹಾಕಿ Save ಒತ್ತಿ. ಎರಡನೇ ಖಾತೆಗೂ ಇದನ್ನೇ ಮಾಡಿ. ಸಾಮಾನ್ಯ Gmail password ಬೇಡ.</p>
+          <form className="grid" onSubmit={save}>
+            <Field label="Gmail address"><input type="email" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="you@gmail.com" /></Field>
+            <Field label="App password for this account (16 letters)"><input type="password" autoComplete="off" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="abcd efgh ijkl mnop" /></Field>
+            <div><button className="primary" disabled={!addr.includes('@') || pw.replace(/\s/g, '').length < 12}>Save and check this mailbox</button></div>
+          </form>
+        </>
+      )}
+      {msg && <p className="note">{msg}</p>}
     </section>
   )
 }
@@ -77,7 +102,7 @@ function EmailCard({ e, onChanged }) {
         <span className="muted small" title={new Date(e.received).toLocaleString()}>{timeAgo(e.received)}</span>
       </div>
       <div className="mail-subject">{e.subject}</div>
-      <div className="muted small">{e.sender}</div>
+      <div className="muted small">{e.sender}{e.account && <> · to <b>{e.account}</b></>}</div>
       {e.summary && <p className="mail-summary">{e.summary}</p>}
       {e.when_text && !e.summary?.includes(e.when_text) && <p className="mail-when"><CalendarClock size={14} /> {e.when_text}</p>}
       {e.jobs?.length > 0 && (
@@ -106,11 +131,12 @@ function EmailCard({ e, onChanged }) {
 export default function JobEmails() {
   const [view, setView] = usePersist('inbox.view', 'important')
   const [q, setQ] = useState('')
+  const [acct, setAcct] = usePersist('inbox.account', '')
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   const load = useCallback(() => {
-    get(`/api/inbox?view=${view}&q=${encodeURIComponent(q)}`).then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
-  }, [view, q])
+    get(`/api/inbox?view=${view}&q=${encodeURIComponent(q)}&account=${encodeURIComponent(acct)}`).then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
+  }, [view, q, acct])
   useEffect(() => { load() }, [load])
   useOnEvent((ev) => {
     if ((ev.type === 'task_done' && ev.name === 'inbox_scan') || ev.type === 'inbox_changed' || ev.type === 'applications_changed') load()
@@ -133,14 +159,20 @@ export default function JobEmails() {
       </PageHeader>
       {err && <p className="error">{err}</p>}
       {!d && !err && <div className="spinner" />}
-      {d && !d.configured && <Setup onSaved={load} />}
+      {d && <Mailboxes accounts={d.accounts} onSaved={load} open={!d.configured} />}
       {d && d.configured && (
         <>
           <p className="muted small">
-            Reading <b>{d.address}</b> every hour, read-only, on this PC.
+            Checking {d.accounts.length > 1 ? `${d.accounts.length} mailboxes` : <b>{d.address}</b>} every hour, read-only, on this PC.
             {last ? <> Last check {timeAgo(last.at)}: {last.read} emails read, {last.found} about jobs.</> : ' First check is running…'}
-            {last?.error && <span className="error"> {last.error}</span>}
           </p>
+          {d.accounts.length > 1 && (
+            <div className="chips" style={{ marginBottom: 8 }}>
+              {[{ address: '' }, ...d.accounts].map((a) => (
+                <button key={a.address || 'all'} className={'chip' + (acct === a.address ? ' on' : '')} onClick={() => setAcct(a.address)}>{a.address || 'All mailboxes'}</button>
+              ))}
+            </div>
+          )}
           <div className="row">
             <div className="segmented small-seg">
               {VIEWS.map((v) => (

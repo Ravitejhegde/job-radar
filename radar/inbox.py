@@ -177,6 +177,7 @@ class Found:
     links: list[str] = field(default_factory=list)
     jobs: list[dict[str, str]] = field(default_factory=list)
     reason: str = ""
+    account: str = ""
 
     @property
     def important(self) -> bool:
@@ -402,6 +403,9 @@ CREATE INDEX IF NOT EXISTS emails_received ON emails(received);
 CREATE TABLE IF NOT EXISTS scans (
     at TEXT NOT NULL, ok INTEGER, read INTEGER, found INTEGER, new INTEGER, error TEXT
 );
+CREATE TABLE IF NOT EXISTS account_scans (
+    account TEXT PRIMARY KEY, at TEXT, ok INTEGER, read INTEGER, found INTEGER, error TEXT
+);
 """
 
 
@@ -410,6 +414,10 @@ def connect(path: Path) -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(emails)")}
+    if "account" not in cols:  # inbox.db from v6.22
+        con.execute("ALTER TABLE emails ADD COLUMN account TEXT DEFAULT ''")
+        con.commit()
     return con
 
 
@@ -434,20 +442,24 @@ def save(con: sqlite3.Connection, items: list[Found], apps: list[dict[str, Any]]
         con.execute(
             "INSERT INTO emails (msgid, received, sender, sender_email, subject, category, score,"
             " company, summary, when_text, reason, links, jobs, app_id, app_status, app_title,"
-            " first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " first_seen, account) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (f.msgid, f.received, f.sender, f.sender_email, f.subject, f.category, f.score,
              (match or {}).get("company") or f.company, f.summary, f.when, f.reason,
              json.dumps(f.links), json.dumps(f.jobs), (match or {}).get("id"),
-             (match or {}).get("status"), (match or {}).get("title"), now))
+             (match or {}).get("status"), (match or {}).get("title"), now, f.account))
         new += 1
     con.commit()
     return new
 
 
-def gmail_link(msgid: str, sender_email: str = "") -> str:
-    if not msgid or msgid.count("|") >= 2:
-        return f"https://mail.google.com/mail/u/0/#search/from%3A{quote(sender_email)}"
-    return "https://mail.google.com/mail/u/0/#search/rfc822msgid%3A" + quote(msgid.strip("<>"))
+def gmail_link(msgid: str, sender_email: str = "", account: str = "") -> str:
+    """Opens the email in the right Gmail account (authuser picks it when you are signed in
+    to several)."""
+    base = (f"https://mail.google.com/mail/u/?authuser={quote(account)}" if account
+            else "https://mail.google.com/mail/u/0/")
+    if not msgid or msgid.count("|") >= 2 or msgid.count(":") >= 2 and "@" not in msgid:
+        return f"{base}#search/from%3A{quote(sender_email)}"
+    return f"{base}#search/rfc822msgid%3A" + quote(msgid.strip("<>"))
 
 
 def row_out(r: sqlite3.Row) -> dict[str, Any]:
@@ -456,16 +468,19 @@ def row_out(r: sqlite3.Row) -> dict[str, Any]:
     d["jobs"] = json.loads(d.get("jobs") or "[]")
     d["label"] = CATEGORIES.get(d["category"], (d["category"], 0))[0]
     d["important"] = d["score"] >= IMPORTANT
-    d["open_url"] = gmail_link(d["msgid"], d.get("sender_email") or "")
+    d["open_url"] = gmail_link(d["msgid"], d.get("sender_email") or "", d.get("account") or "")
     d["suggest_status"] = (APP_STATUS.get(d["category"]) if d.get("app_id") and
                            APP_STATUS.get(d["category"]) != d.get("app_status") else None)
     return d
 
 
 def listing(con: sqlite3.Connection, view: str = "important", days: int = 30,
-            q: str = "") -> list[dict[str, Any]]:
+            q: str = "", account: str = "") -> list[dict[str, Any]]:
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat(timespec="seconds")
     sql, args = "SELECT * FROM emails WHERE received >= ?", [since]
+    if account:
+        sql += " AND lower(account) = lower(?)"
+        args.append(account)
     if view == "important":
         sql += " AND score >= ? AND done = 0"
         args.append(IMPORTANT)
@@ -493,44 +508,75 @@ def counts(con: sqlite3.Connection, days: int = 30) -> dict[str, Any]:
     important = con.execute("SELECT COUNT(*) FROM emails WHERE received >= ? AND score >= ? AND "
                             "done = 0", (since, IMPORTANT)).fetchone()[0]
     last = con.execute("SELECT * FROM scans ORDER BY at DESC LIMIT 1").fetchone()
+    per = {r["account"]: dict(r) for r in con.execute("SELECT * FROM account_scans")}
     return {"by_category": by_cat, "important": important, "unseen_important": unseen,
-            "last_scan": dict(last) if last else None}
+            "last_scan": dict(last) if last else None, "accounts": per}
 
 
 # ----------------------------------------------------------------- IMAP scan
 
 
+def _host_for(user: str) -> str:
+    return {"outlook.com": "outlook.office365.com", "hotmail.com": "outlook.office365.com",
+            "live.com": "outlook.office365.com", "yahoo.com": "imap.mail.yahoo.com",
+            "yahoo.in": "imap.mail.yahoo.com", "zoho.com": "imap.zoho.in"}.get(
+        _domain(user), "imap.gmail.com")
+
+
+@dataclass
+class Account:
+    slot: int
+    user: str
+    password: str
+    host: str
+    folder: str
+
+
+def accounts() -> list[Account]:
+    """Every mailbox set up in Settings: GMAIL_ADDRESS / GMAIL_APP_PASSWORD, then
+    GMAIL_ADDRESS_2 / GMAIL_APP_PASSWORD_2 and so on."""
+    from radar.envfile import MAIL_SLOTS
+
+    out: list[Account] = []
+    for n in range(1, MAIL_SLOTS + 1):
+        sfx = "" if n == 1 else f"_{n}"
+        user = os.environ.get(f"GMAIL_ADDRESS{sfx}", "").strip()
+        password = os.environ.get(f"GMAIL_APP_PASSWORD{sfx}", "")
+        if n == 1:
+            user = os.environ.get("MAIL_ADDRESS", "").strip() or user
+            password = os.environ.get("MAIL_APP_PASSWORD", "") or password
+        password = password.replace(" ", "").strip()
+        if not user:
+            continue
+        host = (os.environ.get("MAIL_IMAP_HOST", "").strip() if n == 1 else "") or _host_for(user)
+        folder = (os.environ.get("MAIL_FOLDER", "").strip() if n == 1 else "") or (
+            "[Gmail]/All Mail" if host == "imap.gmail.com" else "INBOX")
+        if user.lower() not in {a.user.lower() for a in out}:
+            out.append(Account(n, user, password, host, folder))
+    return out
+
+
 def mail_settings() -> tuple[str, str, str, str]:
-    user = (os.environ.get("MAIL_ADDRESS") or os.environ.get("GMAIL_ADDRESS", "")).strip()
-    password = (os.environ.get("MAIL_APP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD", ""))
-    password = password.replace(" ", "").strip()
-    host = os.environ.get("MAIL_IMAP_HOST", "").strip()
-    if not host:
-        dom = _domain(user)
-        host = {"outlook.com": "outlook.office365.com", "hotmail.com": "outlook.office365.com",
-                "live.com": "outlook.office365.com", "yahoo.com": "imap.mail.yahoo.com",
-                "yahoo.in": "imap.mail.yahoo.com", "zoho.com": "imap.zoho.in"}.get(
-            dom, "imap.gmail.com")
-    folder = os.environ.get("MAIL_FOLDER", "").strip() or (
-        "[Gmail]/All Mail" if host == "imap.gmail.com" else "INBOX")
-    return user, password, host, folder
+    """The first mailbox (kept for older callers)."""
+    a = next(iter(accounts()), None)
+    return (a.user, a.password, a.host, a.folder) if a else ("", "", "imap.gmail.com", "INBOX")
 
 
 def is_configured() -> bool:
-    user, password, _, _ = mail_settings()
-    return bool(user and password)
+    return any(a.password for a in accounts())
 
 
 def _header_fields(raw: bytes) -> Message:
     return email_mod.message_from_bytes(raw)
 
 
-def scan(days: int = 3, limit: int = 600, skip: set[str] | None = None
-         ) -> tuple[list[Found], int, str | None]:
-    """Read the last `days` of mail read-only. Returns (finds, how many read, error)."""
-    user, password, host, folder = mail_settings()
-    if not user or not password:
-        return [], 0, "Add your Gmail address and app password in Settings first."
+def scan(days: int = 3, limit: int = 600, skip: set[str] | None = None,
+         account: Account | None = None) -> tuple[list[Found], int, str | None]:
+    """Read the last `days` of one mailbox read-only. Returns (finds, how many read, error)."""
+    account = account or next(iter(accounts()), None)
+    if not account or not account.password:
+        return [], 0, "Add your Gmail address and app password first."
+    user, password, host, folder = account.user, account.password, account.host, account.folder
     skip = skip or set()
     since = (datetime.now(UTC) - timedelta(days=days)).strftime("%d-%b-%Y")
     found: list[Found] = []
@@ -573,12 +619,13 @@ def scan(days: int = 3, limit: int = 600, skip: set[str] | None = None
                     print(f"skipped one email: {exc}")
                     continue
                 if f:
+                    f.account = user
                     found.append(f)
     except imaplib.IMAP4.error as exc:
         msg = str(exc)
         if "AUTHENTICATIONFAILED" in msg.upper() or "invalid credentials" in msg.lower():
-            msg = ("Gmail refused the login. Use a 16-letter App password (not your normal "
-                   "password) and check the address in Settings.")
+            msg = (f"Gmail refused the login for {user}. Use a 16-letter App password made "
+                   "in that account (not your normal password).")
         return found, read, msg
     except OSError as exc:
         return found, read, f"Could not reach {host}: {exc}"
@@ -586,9 +633,8 @@ def scan(days: int = 3, limit: int = 600, skip: set[str] | None = None
 
 
 def run(db: Path, apps_db: Path | None = None, days: int | None = None) -> dict[str, Any]:
+    """Scan every mailbox. A new mailbox (never scanned) looks back 3 weeks, others 3 days."""
     con = connect(db)
-    first = con.execute("SELECT COUNT(*) FROM scans WHERE ok = 1").fetchone()[0] == 0
-    days = days or (21 if first else 3)
     apps: list[dict[str, Any]] = []
     if apps_db and apps_db.exists():
         from radar import applications as apps_mod
@@ -598,15 +644,39 @@ def run(db: Path, apps_db: Path | None = None, days: int | None = None) -> dict[
             apps = apps_mod.listing(acon, "", "", "updated")
         finally:
             acon.close()
-    found, read, error = scan(days=days, skip=known_ids(con))
-    new = save(con, found, apps)
-    important_new = [f for f in found if f.important]
+    accs = accounts()
+    if not accs:
+        accs = [Account(1, "", "", "imap.gmail.com", "INBOX")]
+    total_read, all_found, errors, new, used_days = 0, [], [], 0, []
+    for acc in accs:
+        prev = con.execute("SELECT ok FROM account_scans WHERE account = ? AND ok = 1",
+                           (acc.user.lower(),)).fetchone()
+        legacy = acc.slot == 1 and con.execute(
+            "SELECT 1 FROM scans WHERE ok = 1").fetchone() is not None
+        d = days or (3 if prev or legacy else 21)
+        used_days.append(d)
+        found, read, error = scan(days=d, skip=known_ids(con), account=acc)
+        new += save(con, found, apps)
+        total_read += read
+        all_found += found
+        if error:
+            errors.append(error)
+        if acc.user:
+            con.execute("INSERT OR REPLACE INTO account_scans (account, at, ok, read, found, "
+                        "error) VALUES (?,?,?,?,?,?)",
+                        (acc.user.lower(), datetime.now(UTC).isoformat(timespec="seconds"),
+                         int(error is None), read, len(found), error))
+    error = " | ".join(errors) or None
     con.execute("INSERT INTO scans (at, ok, read, found, new, error) VALUES (?,?,?,?,?,?)",
-                (datetime.now(UTC).isoformat(timespec="seconds"), int(error is None), read,
-                 len(found), new, error))
+                (datetime.now(UTC).isoformat(timespec="seconds"), int(error is None),
+                 total_read, len(all_found), new, error))
     con.commit()
     con.close()
-    return {"read": read, "found": len(found), "new": new, "error": error, "days": days,
+    # only fresh mail pops up as a notification (a new mailbox looks back 3 weeks)
+    recent = (datetime.now(UTC) - timedelta(hours=48)).isoformat(timespec="seconds")
+    important_new = [f for f in all_found if f.important and f.received >= recent]
+    return {"read": total_read, "found": len(all_found), "new": new, "error": error,
+            "days": max(used_days), "accounts": [a.user for a in accs if a.user],
             "important_new": [asdict(f) | {"important": True} for f in important_new][:10]}
 
 
@@ -622,13 +692,13 @@ def main(argv: list[str] | None = None) -> int:
 
     envfile.load(a.root, data_home=a.home or a.db.parent)
     out = run(a.db, a.apps, a.days)
-    print(f"Read {out['read']} emails from the last {out['days']} days: {out['found']} about "
-          f"jobs, {out['new']} new, {len(out['important_new'])} important new")
+    print(f"Read {out['read']} emails in {len(out['accounts'])} mailbox(es): {out['found']} "
+          f"about jobs, {out['new']} new, {len(out['important_new'])} important new")
     for f in out["important_new"]:
-        print(f"IMPORTANT|{f['label']}|{f['company']}|{f['subject']}")
+        print(f"IMPORTANT|{f['label']}|{f['company']}|{f['account']}|{f['subject']}")
     if out["error"]:
         print(f"ERROR: {out['error']}")
-        return 2
+        return 2 if not out["read"] else 0  # one mailbox failing does not fail the others
     return 0
 
 
