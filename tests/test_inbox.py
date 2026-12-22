@@ -241,7 +241,8 @@ def test_two_mailboxes(client, monkeypatch):  # noqa: F811
 
 def test_add_and_remove_mailbox(client, monkeypatch):  # noqa: F811
     for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "GMAIL_ADDRESS_2", "GMAIL_APP_PASSWORD_2"):
-        monkeypatch.delenv(k, raising=False)
+        monkeypatch.setenv(k, "x")  # so the test's saved values are undone afterwards
+        monkeypatch.delenv(k)
     api.Paths.home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(api, "_task", lambda name: type("T", (), {"start": lambda self: None})())
     monkeypatch.setattr(api, "_env", lambda: None)
