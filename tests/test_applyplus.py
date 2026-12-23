@@ -107,7 +107,7 @@ def test_save_answers_skips_secrets(tmp_path):
     assert n == 2
     assert apps_mod.answers_for(con, row["id"]) == [
         {"at": apps_mod.answers_for(con, row["id"])[0]["at"], "page": "",
-         "question": "Notice period", "answer": "15 days"}]
+         "question": "Notice period", "answer": "15 days", "how": ""}]
 
 
 def test_api_flow(client, tmp_path, monkeypatch):  # noqa: F811

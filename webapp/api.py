@@ -1022,7 +1022,8 @@ def fill_data() -> dict[str, Any]:
     vals = kit_mod.values(k, profile)
     return {"values": vals,
             "rules": kit_mod.RULES, "never": kit_mod.NEVER,
-            "bank": [b.model_dump() for b in k.bank], "ai": ai.is_configured(),
+            "bank": [b.model_dump() for b in k.bank],
+            "ai": ai.is_configured() and home_mod.settings(Paths.home).get("apply_ai", True),
             # kit questions' own wording, for matching forms that word a question differently
             "labels": [{"key": q.id, "label": q.label} for q in kit_mod.APPLY_QUESTIONS
                        if q.id not in kit_mod.ENTRY_ONLY],
@@ -1121,7 +1122,7 @@ class LearnItem(BaseModel):
     site: str = ""
     field: str = ""
     kind: str = "text"
-    source: str = "typed"  # typed | corrected | picked
+    source: str = "typed"  # typed | corrected | picked | kept (an AI answer you submitted)
 
 
 class LearnIn(BaseModel):
@@ -1139,11 +1140,19 @@ def _norm_q(text: str) -> str:
 def learn(body: LearnIn) -> dict[str, Any]:
     """Answers you typed, corrected or picked on a form, saved so next time they fill by
     themselves. A correction is kept for that site only; a new answer is used everywhere."""
+    added, updated = _learn(body.items[:40])
+    return {"added": added, "updated": updated}
+
+
+_YOURS = {"typed", "corrected", "picked", "manual"}  # answers you gave yourself
+
+
+def _learn(items: list[LearnItem]) -> tuple[int, int]:
     k = kit_mod.load_kit(Paths.data)
     never = [re.compile(p, re.I) for p in kit_mod.NEVER]
     now = datetime.now().isoformat(timespec="seconds")
     added = updated = 0
-    for it in body.items[:40]:
+    for it in items:
         q = _norm_q(it.question)
         a = it.answer.strip()[:2000]
         if len(q) < 3 or not a or any(n.search(q) for n in never):
@@ -1155,6 +1164,8 @@ def learn(body: LearnIn) -> dict[str, Any]:
                     and (q in [m.lower() for m in b.match]
                          or (site and it.field and b.field == it.field))), None)
         if old:
+            if it.source == "kept" and old.source in _YOURS:
+                continue  # an AI answer never replaces one you gave yourself
             if old.answer != a or old.source != it.source:
                 old.answer, old.source, old.updated_at = a, it.source, now
                 old.kind = it.kind or old.kind
@@ -1168,7 +1179,29 @@ def learn(body: LearnIn) -> dict[str, Any]:
     if added or updated:
         kit_mod.save_kit(k, Paths.data)
         BUS.publish({"type": "learned", "added": added, "updated": updated})
-    return {"added": added, "updated": updated}
+    return added, updated
+
+
+def _keep_ai_answers(answers: list[dict[str, str]], company: str, title: str) -> int:
+    """AI answers you submitted without changing them become your learned answers ("kept"),
+    so the next form fills them by itself, without asking the AI again. The company's name and
+    the role become {company} / {title}, so they fit the next company."""
+    items = []
+    for x in answers[:150]:
+        if x.get("how") != "ai":
+            continue
+        a, q = str(x.get("a") or ""), str(x.get("q") or "")
+        for name, ph in ((company.strip(), "{company}"), (title.strip(), "{title}")):
+            if len(name) >= 3:
+                a = re.sub(re.escape(name), ph, a, flags=re.I)
+        # "Why do you want to join Acme?" is learned as "why do you want to join": any company
+        if len(company.strip()) >= 3:
+            left = re.sub(re.escape(company.strip()), " ", q, flags=re.I)
+            left = re.sub(r"\s+", " ", left).strip().rstrip(" ?.!,")
+            if left != q.strip() and len(left) >= 8:
+                q = left
+        items.append(LearnItem(question=q, answer=a, source="kept", kind="text"))
+    return _learn(items)[0] if items else 0
 
 
 class UsedIn(BaseModel):
@@ -1194,7 +1227,7 @@ def learned_list() -> dict[str, Any]:
     rows = sorted(k.bank, key=lambda b: (b.updated_at or b.created_at or ""), reverse=True)
     return {"rows": [b.model_dump() for b in rows],
             "counts": {s: sum(1 for b in k.bank if b.source == s)
-                       for s in ("typed", "corrected", "picked", "manual")}}
+                       for s in ("typed", "corrected", "picked", "kept", "manual")}}
 
 
 class LearnedIn(BaseModel):
@@ -1261,6 +1294,45 @@ def draft(body: DraftIn) -> dict[str, Any]:
     return d.model_dump()
 
 
+class AIFillQ(BaseModel):
+    id: str
+    q: str
+    kind: str = "text"  # text | long | select | radio | checkbox | combo
+    options: list[str] = []
+    required: bool = False
+    max: int = 0
+
+
+class AIFillIn(BaseModel):
+    questions: list[AIFillQ]
+    company: str = ""
+    title: str = ""
+    page_text: str = ""
+    site: str = ""
+
+
+@app.post("/api/apply/ai-fill")
+def apply_ai_fill(body: AIFillIn) -> dict[str, Any]:
+    """The questions autofill left empty: your own answer when the AI finds that a kit or
+    learned question asks the same, a choice from your skills, or a short draft for open
+    questions. Facts about you that are not known stay for you (see radar/aifill.py)."""
+    from radar import aifill
+
+    _env()
+    if not ai.is_configured():
+        return {"answers": [], "asked": 0, "error": "AI is off (no OpenRouter key)"}
+    if not home_mod.settings(Paths.home).get("apply_ai", True):
+        return {"answers": [], "asked": 0, "error": "AI on forms is turned off in Settings"}
+    k = kit_mod.load_kit(Paths.data)
+    profile = load_profile(Paths.profile)
+    vals = kit_mod.values(k, profile)
+    try:
+        return aifill.answer([q.model_dump() for q in body.questions], body.company, body.title,
+                             body.page_text, _host(body.site) or body.site, k, vals, profile)
+    except ai.AIUnavailable as exc:
+        return {"answers": [], "asked": 0, "error": f"AI not available: {str(exc)[:160]}"}
+
+
 # ---------------------------------------------------------------- apply helpers (v6.20)
 
 
@@ -1292,6 +1364,7 @@ def apply_submitted(body: SubmittedIn) -> dict[str, Any]:
     if body.answers:
         with _apps() as con:
             n = apps_mod.save_answers(con, row["id"], body.answers, body.page_url)
+        _keep_ai_answers(body.answers, row["company"], row["title"])
     BUS.publish({"type": "applications_changed"})
     return {"ok": True, "app_id": row["id"], "status": row["status"], "answers_saved": n}
 
@@ -1426,6 +1499,8 @@ def apply_track(body: TrackIn) -> dict[str, Any]:
             raise HTTPException(400, str(exc)) from exc
         n = (apps_mod.save_answers(con, row["id"], body.answers, body.page_url)
              if body.answers else 0)
+    if body.answers:
+        _keep_ai_answers(body.answers, row["company"], row["title"])
     if not before or before["status"] != "applied":
         append_status(url, row["company"], row["title"],
                       apps_mod.CSV_STATUS.get("applied", "applied"), Paths.status, notes=note)
@@ -1758,6 +1833,13 @@ def application_followup(app_id: int, kind: str = "followup") -> dict[str, Any]:
 def application_answers(app_id: int) -> dict[str, Any]:
     with _apps() as con:
         return {"answers": apps_mod.answers_for(con, app_id)}
+
+
+@app.get("/api/answers/search")
+def answers_search(q: str = "") -> dict[str, Any]:
+    """What you answered on earlier applications (to copy into a new form)."""
+    with _apps() as con:
+        return {"answers": apps_mod.search_answers(con, q)}
 
 
 @app.get("/api/resumes")
@@ -2148,6 +2230,7 @@ class SettingsIn(BaseModel):
     govt_every_hours: int | None = None
     inbox_every_minutes: int | None = None
     inbox_ai: bool | None = None
+    apply_ai: bool | None = None  # AI answers the questions autofill leaves empty
     notify: bool | None = None
 
 

@@ -230,6 +230,12 @@ function ScheduleCard() {
             {[[0, 'Off'], [6, '6 hours'], [12, '12 hours'], [24, '1 day']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Field>
+        <Field label="AI on application forms">
+          <select value={d.apply_ai === false ? 'off' : 'on'} onChange={(e) => save({ apply_ai: e.target.value === 'on' })}>
+            <option value="on">On: AI answers what autofill could not (purple, for you to check)</option>
+            <option value="off">Off: only your kit and learned answers</option>
+          </select>
+        </Field>
         <Field label="Windows notifications for new jobs">
           {perm === 'granted' ? <span className="note">On</span>
             : perm === 'denied' ? <span className="hint">Blocked in the browser settings for this site</span>

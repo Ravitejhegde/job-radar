@@ -193,7 +193,7 @@ export async function fillPage(data, opts) {
   const OTHER = /\b(emergency|references?|referee|referr\w*|recruiter\w*|hiring manager|manager'?s|supervisor\w*|guardian\w*|spouse\w*|husband\w*|wife'?s?|father\w*|mother\w*|parents?'?|nominee\w*|sibling\w*|brother\w*|sister\w*|friend\w*|colleague\w*|hr|interviewer\w*|contact person|employer'?s|company'?s)\b/
   const MINE = new Set(['first_name', 'middle_name', 'last_name', 'full_name', 'preferred_name', 'email', 'phone', 'phone_full',
     'phone_code', 'alt_phone', 'alt_email', 'address', 'address2', 'city', 'state', 'pincode', 'country', 'district', 'dob',
-    'gender', 'linkedin', 'github', 'portfolio', 'leetcode', 'nationality', 'marital_status', 'permanent_address'])
+    'gender', 'linkedin', 'github', 'portfolio', 'leetcode', 'nationality', 'marital_status', 'permanent_address', 'age'])
   // a question about one level of study (10th / 12th / UG / PG) never gets another level's answer
   const LEVEL_Q = [['10', /\b(10th|tenth|sslc|ssc|matric\w*|class (x|10)|std (x|10))\b/], ['12', /\b(12th|twelfth|puc|hsc|intermediate|higher secondary|pre[- ]university|class (xii|12)|std (xii|12))\b/],
     ['pg', /\b(pg|post ?graduat\w*|master'?s?|mca|mba|m\.? ?tech|m\.? ?sc)\b/], ['ug', /\b(ug|under ?graduat\w*|bachelor'?s?|bca|b\.? ?tech|b\.? ?e|b\.? ?sc|b\.? ?com)\b/],
@@ -393,7 +393,16 @@ export async function fillPage(data, opts) {
         for (const m of b.match) if (m && (ql === m || (ql.includes(m) && strongIn(sig(m)) >= 2 && !clash(Q, sig(m))))) return { want: b.answer, id: b.id, how: 'learned' }
       }
     }
-    if (key && V[key]) {
+    // "Do you have experience in Java?": Yes when every technology it names is one of your
+    // skills. One you do not list is left for you: never a "No", never the kit's general yes.
+    const tech = techAsked(ql)
+    let kitOk = true
+    if (tech) {
+      const have = skillSet()
+      if (tech.every((t) => have.has(t))) { conf = 'guess'; return { want: 'Yes', id: '', how: 'skills', from: 'your skills' } }
+      if (key === 'comfortable_skill') kitOk = false // only what you answered yourself about it
+    }
+    if (key && V[key] && kitOk) {
       // a negated question ("Do you not need a visa?") gets no yes / no from your kit
       if (YESNO.test(String(V[key]).trim()) && Q && Q.neg !== sig(labelOf[key] || '').neg) return { want: null, how: 'negated' }
       return { want: V[key], id: '', how: 'kit' }
@@ -424,6 +433,19 @@ export async function fillPage(data, opts) {
     }
     return { want: null }
   }
+  // the technologies a yes / no question asks about ("Have you worked with React or Angular?")
+  const skillKey = (x) => norm(x).replace(/[\s.\-_]/g, '').replace(/js$/, '')
+  const TECHQ = /^(do|does|have|are|can|is|did)\b.*?\b(experience\w*|worked|work|knowledge|familiar\w*|proficien\w*|hands[- ]on|comfortable|expertise|skilled|know|used|exposure|certified)\b.{0,25}?\b(in|with|on|of|using)\s+(.+?)\s*\??$/
+  const TECH_FILLER = /\b(the|a|an|any|technologies|technology|frameworks?|languages?|tools?|platforms?|development|developing|programming|concepts?|skills?|before|previously|professionally|projects?|environment|stack|tech|technical|based|applications?|apps?|basics?)\b/g
+  function techAsked(ql) {
+    const m = ql.match(TECHQ)
+    if (!m) return null
+    const parts = m[4].replace(TECH_FILLER, ' ').split(/,|\/|\bor\b|\band\b|&/).map(skillKey).filter(Boolean)
+    if (!parts.length || parts.length > 4 || parts.some((x) => x.length > 20)) return null
+    return parts
+  }
+  let skills = null
+  const skillSet = () => skills || (skills = new Set(String(V.skills_line || '').split(/[,;\n|]/).map(skillKey).filter(Boolean)))
   // Does the answer fit the box? A yes / no never goes where a number, a name or a list is asked
   // ("Passport number", "Which locations...?"), and an email box only takes an email.
   const AUX = /^(are|am|is|do|does|did|have|has|had|will|would|can|could|should|shall|may|might)\b/
@@ -437,6 +459,8 @@ export async function fillPage(data, opts) {
     if (YESNO.test(s) && !choice && !AUX.test(q) && (WH.test(q) || NUMQ.test(q))) return false
     // "Are you serving notice period?" is a yes / no question: "Immediate" is no answer to it
     if (!choice && AUX.test(q) && !YESNO.test(s) && /^[a-z][a-z .'-]{0,24}$/i.test(s) && !/\b(yes|no)\b/i.test(s)) return false
+    // a bare number in a box for writing ("Work experience" as a textarea) says nothing
+    if (el?.tagName === 'TEXTAREA' && /^\d{1,3}(\.\d+)?$/.test(s) && !NUMQ.test(q) && !/\b(years?|days?|months?)\b/.test(q)) return false
     if (t === 'email' && !/@/.test(s)) return false
     if (t === 'url' && !/^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/|$)/i.test(s)) return false
     if (t === 'number' && !/^-?\d+(\.\d+)?$/.test(s)) return false
@@ -495,24 +519,134 @@ export async function fillPage(data, opts) {
   }
   const YES = /^(yes|y|true|i am|i do|i have|i will|willing|agree)\b/i
   const NO = /^(no|n|false|i am not|i do not|i don't|not)\b/i
-  function optionScore(label, want) {
-    const a = norm(label), b = norm(want)
+  // ---- Choices with numbers: ranges ("1-3 years", "₹3,00,000 - ₹6,00,000", "80% - 90%"), open
+  // ends ("5+ years", "Above 90%", "Less than 1 year", "Up to 3 LPA", "Within 15 days") and the
+  // words for none ("Fresher", "Not applicable", "Immediate joiner", "No gap"), each read in the
+  // answer's own unit: notice in days, experience in years, CTC in lakh per year.
+  const DUR_KEYS = /^(notice_period|start_date)$/
+  const EXP_KEYS = /^(total_exp|relevant_exp)$/
+  const LAKH_KEYS = /^(expected_ctc|current_ctc)$/
+  const unitOf = (key) => DUR_KEYS.test(key) ? 'days' : EXP_KEYS.test(key) ? 'years' : LAKH_KEYS.test(key) ? 'lakh'
+    : /^(backlogs|gap_years)$/.test(key) ? 'count' : ''
+  const unmark = (t) => t.replace(/(\d),(?=\d)/g, '$1')
+  function wantNum(key, s) {
+    s = norm(s)
+    if (DUR_KEYS.test(key)) {
+      if (/immediate|right away|asap|^now$|^0$/.test(s)) return 0
+      const m = s.match(/(\d+(?:\.\d+)?)\s*(days?|weeks?|months?)?/)
+      return m ? +m[1] * (/week/.test(m[2] || '') ? 7 : /month/.test(m[2] || '') ? 30 : 1) : null
+    }
+    const m = unmark(s).match(/^(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(lpa|lakhs?|lacs?|months?|years?|yrs?|%)?\s*$/)
+    if (!m) return null
+    let n = +m[1]
+    if (LAKH_KEYS.test(key) && n >= 1000) n /= 100000
+    if (EXP_KEYS.test(key) && /month/.test(m[2] || '')) n /= 12
+    return n
+  }
+  const NUM = '(?:₹|rs\\.?|inr)?\\s*(\\d+(?:\\.\\d+)?)\\s*(%|lpa|lakhs?|lacs?|l\\b|days?|weeks?|months?|years?|yrs?)?'
+  const RANGE_RES = [
+    [new RegExp(`${NUM}\\s*(?:-|–|to|and)\\s*${NUM}`), 'both'],
+    [new RegExp(`(?:above|more than|over|greater than|>=?|at least|minimum|min\\.?)\\s*${NUM}`), 'lo'],
+    [new RegExp(`${NUM}\\s*(?:\\+|or more|and above|& above|or above|plus|and more|or later|onwards|and later)`), 'lo='],
+    [new RegExp(`(?:below|less than|under|<=?|up ?to|within|maximum|max\\.?|not more than)\\s*${NUM}`), 'hi'],
+    [new RegExp(`${NUM}\\s*(?:or less|and below|or below|or earlier|and under|or under)`), 'hi='],
+    [new RegExp(`^${NUM}$`), 'one'],
+  ]
+  // the numbers an option (or a question: "within 30 days?") speaks of, in the answer's unit
+  function rangeIn(key, text) {
+    const t = unmark(norm(text)), U = unitOf(key)
+    const conv = (n, w) => {
+      w = w || ''
+      if (U === 'lakh' && n >= 1000) return n / 100000
+      if (U === 'days') return n * (/week/.test(w) ? 7 : /month/.test(w) ? 30 : /year/.test(w) ? 365 : 1)
+      if (U === 'years' && /month/.test(w)) return n / 12
+      return n
+    }
+    for (const [re, how] of RANGE_RES) {
+      const m = t.match(re)
+      if (!m) continue
+      if (how === 'both') { const w2 = m[4] || m[2]; return { lo: conv(+m[1], m[2] || w2), hi: conv(+m[3], w2), pct: /%/.test(t) } }
+      const n = conv(+m[1], m[2]), pct = /%/.test(t)
+      if (how === 'lo') return { lo: n, hi: Infinity, gt: !/at least|minimum|min\b|>=/.test(m[0]), pct }
+      if (how === 'lo=') return { lo: n, hi: Infinity, pct }
+      if (how === 'hi') return { lo: -Infinity, hi: n, lt: /below|less than|under|<(?!=)/.test(m[0]), pct }
+      if (how === 'hi=') return { lo: -Infinity, hi: n, pct }
+      return { lo: n, hi: n, pct }
+    }
+    return null
+  }
+  const inRange = (x, r) => (r.gt ? x > r.lo : x >= r.lo) && (r.lt ? x < r.hi : x <= r.hi)
+  const NONE_WORDS = {
+    years: /fresher|no (work |prior )?experience|entry[- ]level|^none$|^nil$|not applicable|^n\/?a$|^zero/,
+    lakh: /fresher|not applicable|^n\/?a$|^nil$|^none$|no (salary|ctc|income)|^zero|not (working|employed)/,
+    days: /immediate|right away|^0 days?$|no notice/,
+    count: /^no\b|^none$|^nil$|^zero|no gap|no backlogs?/,
+  }
+  function numScore(a, b, key) {
+    const x = wantNum(key, b)
+    if (x === null || isNaN(x)) return 0
+    const U = unitOf(key)
+    if (x === 0 && U && NONE_WORDS[U].test(a)) return 88
+    const r = rangeIn(key, a)
+    if (!r) return 0
+    // a CGPA (10 or less) is never read on a percentage list, nor a percentage on a CGPA list
+    if (/_score$/.test(key)) {
+      const optCg = (r.hi !== Infinity ? r.hi : r.lo) <= 10 && !r.pct
+      if ((x <= 10) !== optCg) return 0
+    }
+    if (r.lo === r.hi) return x === r.lo ? 90 : 0
+    if (!inRange(x, r)) return 0
+    // on the top edge of a closed range ("3-6" for 6): the range that starts there wins
+    return x === r.hi && r.lo !== -Infinity ? 80 : 85
+  }
+  // A Yes / No choice answered from a number or a wait: "Any active backlogs?" (0: No), "Can
+  // you join within 30 days?" (Immediate: Yes), "Do you have 2+ years of experience?" (0: No)
+  function yesNoFrom(a, b, ctx) {
+    const key = ctx?.key || '', q = ctx?.q || ''
+    const isY = /^(yes|y)\b/.test(a), isN = /^(no|n)\b/.test(a)
+    if (!isY && !isN || !/^(backlogs|gap_years|total_exp|relevant_exp|notice_period|start_date)$/.test(key)) return 0
+    const x = wantNum(key, b)
+    if (x === null || isNaN(x)) return 0
+    const r = rangeIn(key, q)
+    let yes
+    if (r) yes = inRange(x, r)
+    else if (DUR_KEYS.test(key)) { if (!/immediate/.test(q)) return 0; yes = x === 0 }
+    else yes = x > 0 // "Any backlogs?", "Do you have work experience?"
+    return (yes ? isY : isN) ? 85 : 0
+  }
+  // Places written two ways ("Bangalore" / "Bengaluru")
+  const CITY = [[/\bbangalore\b/g, 'bengaluru'], [/\bmysore\b/g, 'mysuru'], [/\bmangalore\b/g, 'mangaluru'],
+    [/\bhubli\b/g, 'hubballi'], [/\bbelgaum\b/g, 'belagavi'], [/\bgulbarga\b/g, 'kalaburagi'], [/\bshimoga\b/g, 'shivamogga'],
+    [/\btumkur\b/g, 'tumakuru'], [/\bbijapur\b/g, 'vijayapura'], [/\bbellary\b/g, 'ballari'], [/\bgurgaon\b/g, 'gurugram'],
+    [/\bbombay\b/g, 'mumbai'], [/\bmadras\b/g, 'chennai'], [/\bcalcutta\b/g, 'kolkata'], [/\btrivandrum\b/g, 'thiruvananthapuram'],
+    [/\bcochin\b/g, 'kochi'], [/\bbaroda\b/g, 'vadodara'], [/\bvizag\b/g, 'visakhapatnam'], [/\bpondicherry\b/g, 'puducherry'],
+    [/\bpoona\b/g, 'pune'], [/\bnew delhi\b/g, 'delhi'], [/\bbengaluru urban\b/g, 'bengaluru']]
+  const canon = (t) => { for (const [re, to] of CITY) t = t.replace(re, to); return t }
+  function optionScore(label, want, ctx) {
+    const a = canon(norm(label)), b = canon(norm(want))
     if (!a || !b) return 0
     if (a === b) return 100
     if (YES.test(b) && YES.test(a)) return 90
     if (NO.test(b) && NO.test(a)) return 90
-    const na = parseFloat(a), nb = parseFloat(b)
-    if (!isNaN(nb) && /\d/.test(a)) {
-      const m = a.match(/(\d+(?:\.\d+)?)\s*(?:-|to|–)\s*(\d+(?:\.\d+)?)/)
-      if (m && nb >= +m[1] && nb <= +m[2]) return 85
-      if (!isNaN(na) && na === nb) return 80
-      if (/(less than|below|under|<)\s*1|fresher|0\s*year|no experience/.test(a) && nb < 1) return 80
+    const key = ctx?.key || ''
+    const yn = yesNoFrom(a, b, ctx)
+    if (yn) return yn
+    if (/immediate/.test(b)) {
+      if (/immediate|right away|\basap\b/.test(a)) return 92
+      if (/^0$|\b0\s*days?\b|less than 15|within 15|0\s*(-|to)\s*15/.test(a)) return 75
+    }
+    if (/\d/.test(b) && /\d|fresher|not applicable|^n\/?a$|^nil$|^none$|^no\b|^zero|entry|immediate/.test(a)) {
+      const n = numScore(a, b, key)
+      if (n) return n
+      const na = parseFloat(a), nb = parseFloat(b)
+      if (!key && !isNaN(na) && !isNaN(nb) && na === nb) return 80
+      if (!key && /(less than|below|under|<)\s*1|fresher|0\s*year|no experience/.test(a) && nb < 1) return 80
+      if (/^\d+(\.\d+)?$/.test(b) && /\d/.test(a)) return 0 // a number that fits no range is no answer
     }
     // a short answer ("BE", "MCA") must be a word of the option, not part of one ("Bengaluru")
     const short = b.length <= 3 && !wordIn(a, b)
     if ((a.startsWith(b) && !short) || b.startsWith(a)) return 70
     if ((a.includes(b) && !short) || (b.length > 3 && b.includes(a))) return 60
-    if (/immediate/.test(b) && /immediate|0\s*day|less than 15|15 days/.test(a)) return 75
     if (/^(prefer not|decline|i don.t wish)/.test(b) && /prefer not|decline|don.t wish|not to/.test(a)) return 75
     return 0
   }
@@ -569,12 +703,18 @@ export async function fillPage(data, opts) {
     const f = FIELD_ALTS.find(([re]) => re.test(norm(want)))
     return { wants: [want, ...(f ? f[1] : [])].filter(Boolean), not: null, guessFrom: 1 }
   }
-  function wantsFor(key, want, level) {
-    if (/^(highest_qualification|pg_degree|ug_degree)$/.test(key || '')) return degreeWants(want, level || (key === 'ug_degree' ? 'bachelor' : ''))
-    if (/^(pg_specialization|ug_specialization)$/.test(key || '')) return fieldWants(want)
-    return { wants: [want], not: null }
+  // a list answer ("Bengaluru, Hyderabad") in a one-choice question: your first choice first
+  const LIST_KEYS = /^(preferred_locations|languages_known|skills_line|hobbies)$/
+  function wantsFor(key, want, level, q) {
+    let W
+    if (/^(highest_qualification|pg_degree|ug_degree)$/.test(key || '')) W = degreeWants(want, level || (key === 'ug_degree' ? 'bachelor' : ''))
+    else if (/^(pg_specialization|ug_specialization)$/.test(key || '')) W = fieldWants(want)
+    else if (LIST_KEYS.test(key || '') && /,/.test(String(want))) W = { wants: String(want).split(/\s*,\s*/).filter(Boolean).slice(0, 6), not: null, list: true }
+    else W = { wants: [want], not: null }
+    W.ctx = { key: key || '', q: norm(q || '') }
+    return W
   }
-  const flat = (s) => norm(s).replace(/['’.]/g, '').replace(/[-\s]+/g, ' ').trim()
+  const flat = (s) => canon(norm(s)).replace(/['’.]/g, '').replace(/[-\s]+/g, ' ').trim()
   function altScore(label, w) {
     const a = flat(label), b = flat(w)
     if (!a || !b) return 0
@@ -589,7 +729,7 @@ export async function fillPage(data, opts) {
       for (const it of items) {
         const t = label(it)
         if (i > 0 && W.not && W.not.test(norm(t))) continue
-        const s = i === 0 ? Math.max(optionScore(t, W.wants[0]), altScore(t, W.wants[0])) : altScore(t, W.wants[i])
+        const s = i === 0 || W.list ? Math.max(optionScore(t, W.wants[i], W.ctx), altScore(t, W.wants[i])) : altScore(t, W.wants[i])
         if (s > score) { score = s; best = it }
       }
       if (best && score >= min) return { item: best, i }
@@ -627,6 +767,9 @@ export async function fillPage(data, opts) {
   // left for you, and suggestions you accept with one click. It sits in a closed shadow root, so
   // the page's styles never change it and the filling never sees it.
   const UI = window.__jrUI = window.__jrUI || { sugg: [], learned: [], need: new Set(), check: new Set(), filled: 0, closed: false, min: null }
+  UI.ai = UI.ai || new Set() // boxes the AI answered (purple)
+  UI.aiBusy = UI.aiBusy || 0
+  const AI_COLOR = '#7c3aed'
   const labelFor = (el) => {
     if (el.dataset.jrLabel) return el.dataset.jrLabel
     try { return (el.matches('input, select, textarea') ? describe(el).q : '') || norm(el.getAttribute('aria-label') || textOf(el)).slice(0, 80) || 'a field' } catch (e) { return 'a field' }
@@ -656,6 +799,7 @@ export async function fillPage(data, opts) {
           const away = (e) => {
             if (!e.isTrusted || UI.min || !UI.host || e.composedPath().includes(UI.host)) return
             UI.min = true
+            UI.userMin = true
             UI.render?.()
           }
           document.addEventListener('mousedown', away, true)
@@ -666,7 +810,7 @@ export async function fillPage(data, opts) {
       const need = [...UI.need].filter((el) => el.isConnected && el.dataset.jrNeed === '1')
       const check = [...UI.check].filter((el) => el.isConnected)
       const sugg = UI.sugg.filter((s) => !s.state)
-      if (UI.min === null) UI.min = !sugg.length && !need.length
+      if (UI.min === null) UI.min = !sugg.length && !need.length && !UI.aiBusy
       const R = UI.root
       R.textContent = ''
       const st = document.createElement('style')
@@ -678,6 +822,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
 .t{font-weight:650;flex:1}.x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#667085;padding:0 2px}
 .ps{display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px}.p{border-radius:999px;padding:2px 9px;font-size:12px;font-weight:650;white-space:nowrap}
 .ok{background:#e7f6ee;color:#1f8a4c}.ck{background:#e8f0fe;color:#2f6fde}.nd{background:#fdf3e2;color:#a5670f}.sg{background:#f1e8ff;color:#6b35c4}
+.ai{background:#efe7ff;color:#7c3aed}.busy{animation:jrp 1.2s ease-in-out infinite}@keyframes jrp{50%{opacity:.45}}.er{color:#b42318;font-size:12px;padding:0 12px 8px}
 .s{padding:2px 12px 8px}.s h4{margin:6px 0;font-size:11px;color:#667085;text-transform:uppercase;letter-spacing:.05em}
 .i{padding:7px 9px;border-radius:9px;background:#f7f8fb;margin-bottom:6px}.q{font-weight:600}.a{margin-top:2px;word-break:break-word}
 .f{color:#667085;font-size:12px;margin-top:2px}.r{display:flex;gap:6px;margin-top:7px}
@@ -698,12 +843,16 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       if (check.length) ps.append(el('span', 'p ck', `${check.length} to check`))
       if (need.length) ps.append(el('span', 'p nd', `${need.length} for you`))
       if (sugg.length) ps.append(el('span', 'p sg', `${sugg.length} suggested`))
+      const aiEls = [...UI.ai].filter((x) => x.isConnected)
+      if (aiEls.length) ps.append(el('span', 'p ai', `${aiEls.length} by AI`))
+      if (UI.aiBusy) ps.append(el('span', 'p ai busy', `AI answering ${UI.aiBusy}…`))
+      if (UI.aiNote && UI.min) { const w = el('span', 'p nd', '⚠ AI'); w.title = UI.aiNote; ps.append(w) }
       if (UI.min) head.append(ps)
       const x = el('button', 'x', '×')
       x.title = 'Close'
       x.addEventListener('click', (e) => { e.stopPropagation(); UI.closed = true; UI.host.remove() })
       head.append(x)
-      head.addEventListener('click', () => { UI.min = !UI.min; renderUI() })
+      head.addEventListener('click', () => { UI.min = !UI.min; UI.userMin = UI.min; renderUI() })
       card.append(head)
       if (!UI.min) card.append(ps)
       if (!UI.min) {
@@ -738,13 +887,20 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
           for (const n of need.slice(0, 15)) { const k = el('span', 'k', `→ ${cap(labelFor(n))}`); k.addEventListener('click', () => jump(n)); s.append(k) }
           card.append(s)
         }
+        if (aiEls.length) {
+          const s = el('div', 's')
+          s.append(el('h4', '', 'Written by AI (purple): read and edit'))
+          for (const n of aiEls.slice(0, 15)) { const k = el('span', 'k', `→ ${cap(labelFor(n))}`); k.addEventListener('click', () => jump(n)); s.append(k) }
+          card.append(s)
+        }
+        if (UI.aiNote) card.append(el('div', 'er', UI.aiNote))
         if (check.length) {
           const s = el('div', 's')
           s.append(el('h4', '', 'Please check (blue, from similar wording)'))
           for (const n of check.slice(0, 15)) { const k = el('span', 'k', `→ ${cap(labelFor(n))}`); k.addEventListener('click', () => jump(n)); s.append(k) }
           card.append(s)
         }
-        if (!sugg.length && !need.length && !check.length) card.append(el('div', 'n', 'Nothing left for you here. Check the page, then press Submit yourself.'))
+        if (!sugg.length && !need.length && !check.length && !aiEls.length && !UI.aiBusy) card.append(el('div', 'n', 'Nothing left for you here. Check the page, then press Submit yourself.'))
       }
       if (UI.learned.length && (learnedNow || !UI.min)) {
         const l = el('div', 'l')
@@ -774,7 +930,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
   // Fill one text box or <select> with an answer (a suggestion you accepted). True when filled.
   function fillBox(el, key, want, q, min) {
     if (el.tagName === 'SELECT') {
-      const hit = bestOption([...el.options].filter((o) => o.value !== ''), wantsFor(key, want), (o) => o.text, min)
+      const hit = bestOption([...el.options].filter((o) => o.value !== ''), wantsFor(key, want, null, q), (o) => o.text, min)
       if (!hit) return false
       setValue(el, hit.item.value); mark(el, '#1f8a4c', q.slice(0, 80)); return true
     }
@@ -786,7 +942,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
     const wants = type === 'checkbox' ? String(want).split(',').map((x) => x.trim()).filter(Boolean) : [want]
     let any = false
     for (const w of wants) {
-      const W = wantsFor(key, w)
+      const W = wantsFor(key, w, null, q)
       const hit = bestOption(group, W, (g) => ownLabel(g) || g.value, min)
       if (hit && !hit.item.checked) {
         if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
@@ -847,11 +1003,17 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
         el.title = 'Job Radar guessed this from similar wording: please check'
         if (label && !result.guessed.includes(label)) result.guessed.push(label)
       }
-      el.style.outline = `2px ${conf === 'guess' && color === '#2f6fde' ? 'dashed' : 'solid'} ${color}`; el.style.outlineOffset = '1px'
+      if (color === '#1f8a4c' && conf === 'ai') {
+        color = AI_COLOR
+        el.title = 'Written by Job Radar AI: please read and edit'
+        UI.ai.add(el)
+      } else UI.ai.delete(el)
+      el.style.outline = `2px ${(conf === 'guess' && color === '#2f6fde') || color === AI_COLOR ? 'dashed' : 'solid'} ${color}`; el.style.outlineOffset = '1px'
       if (color === '#2f6fde') UI.check.add(el)
       else UI.check.delete(el)
-      if ((color === '#1f8a4c' || color === '#2f6fde') && lastHow) el.dataset.jrHow = lastHow
-      if (color === '#1f8a4c' || color === '#2f6fde') {
+      const ok = color === '#1f8a4c' || color === '#2f6fde' || color === AI_COLOR
+      if (ok && lastHow) el.dataset.jrHow = lastHow
+      if (ok) {
         el.dataset.jrFilled = el.type === 'radio' || el.type === 'checkbox' ? '1'
           : el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '1').trim() : (el.value || '1')
       }
@@ -1062,9 +1224,23 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       const ours = group.some((g) => g.dataset.jrFilled)
       // you changed an answer Radar took from a similarly worded question: this wording gets its
       // own answer everywhere; any other change of a filled box is kept for this site only
-      const fromOther = group.some((g) => /meaning$/.test(g.dataset.jrHow || ''))
+      const fromOther = group.some((g) => /meaning$|^ai|^skills/.test(g.dataset.jrHow || ''))
       group.forEach((g) => { UI.check.delete(g); if (g.dataset.jrNeed) { delete g.dataset.jrNeed; UI.need.delete(g); g.style.outline = '' } })
-      queue({ question: d.q, answer, site: host, field: fieldId(el), kind: type === 'radio' || type === 'checkbox' ? type : el.tagName === 'SELECT' ? 'select' : 'text', source: ours && !fromOther ? 'corrected' : 'typed' })
+      const kind = type === 'radio' || type === 'checkbox' ? type : el.tagName === 'SELECT' ? 'select' : 'text'
+      // the company's name and the role in what you wrote become {company} / {title}, so the
+      // next form gets its own company's name
+      let question = d.q
+      if (kind === 'text') {
+        if (ctx.company.trim().length >= 3) answer = answer.replace(new RegExp(esc(ctx.company.trim()), 'gi'), '{company}')
+        if (ctx.title.trim().length >= 4) answer = answer.replace(new RegExp(esc(ctx.title.trim()), 'gi'), '{title}')
+        // "Why do you want to join Acme?" is learned as "why do you want to join": any company
+        const c = ctx.company.trim()
+        if (c.length >= 3 && question.toLowerCase().includes(c.toLowerCase())) {
+          const left = question.replace(new RegExp(esc(c), 'gi'), ' ').replace(/\s+/g, ' ').replace(/[\s?.!,]+$/, '').trim()
+          if (left.length >= 8) question = left
+        }
+      }
+      queue({ question, answer, site: host, field: fieldId(el), kind, source: ours && !fromOther ? 'corrected' : 'typed' })
     }
     const queue = (item) => {
       pending.set(item.question, item)
@@ -1105,11 +1281,53 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       const q = btnQuestion(g.grp, g.btns)
       if (!q || !strongIn(sig(q)) || never.some((r) => r.test(q))) return
       const ours = g.btns.some((x) => x.dataset.jrFilled)
-      queue({ question: q, answer: textOf(b).trim(), site: host, field: '', kind: 'buttons', source: ours && !g.btns.some((x) => /meaning$/.test(x.dataset.jrHow || '')) ? 'corrected' : 'typed' })
+      queue({ question: q, answer: textOf(b).trim(), site: host, field: '', kind: 'buttons', source: ours && !g.btns.some((x) => /meaning$|^ai|^skills/.test(x.dataset.jrHow || '')) ? 'corrected' : 'typed' })
     }, true)
   }
+  // Questions left empty: the AI is asked about them once the page is done (askAI, below)
+  const open = opts._open || []
+  const openQ = (o) => {
+    const q = String(o.q || '')
+    if (opts.explain || q.length < 3 || OTHER.test(q) || never.some((r) => r.test(q)) || open.some((x) => x.el === o.el)) return
+    open.push({ ...o, q })
+  }
+  const choiceText = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+  // ---- Collapsed parts of the form (<details>, accordion sections like "Personal details ▸")
+  // are opened so their boxes are filled too. Only inside the form, never menus or filters.
+  const NAV_WORDS = /menu|navigation|filter|sort by|language|cookie|account|my profile|sign ?in|log ?in|help|faq|share|search|notification|cart|similar jobs|more jobs|benefits|about (us|the company)|privacy|terms|password/i
+  const SECTION_WORDS = /details|information|info\b|section|education|experience|employment|questions?|profile|personal|contact|address|qualification|additional|optional|more about|skills|screening|application/i
+  const FIELDS = 'input:not([type=hidden]), select, textarea'
+  async function expandAll() {
+    let opened = 0
+    for (const dt of deepAll('details:not([open])')) {
+      if (dt.closest('nav, header, footer, [role=navigation], [role=menu]') || !dt.querySelector(FIELDS)) continue
+      dt.open = true
+      opened++
+    }
+    for (const t of deepAll('[aria-expanded="false"]')) {
+      if (opened >= 12) break
+      if (!shown(t) || t.matches('input, select, textarea, [role=combobox], [aria-haspopup=listbox], [aria-haspopup=menu], [aria-haspopup=true]')) continue
+      if (t.closest('nav, header, footer, [role=navigation], [role=menu], [role=menubar], [role=listbox], [role=tablist], [data-jr-ui], .ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root, [data-automation-id="selectWidget"]')) continue
+      if (!t.closest('form, [role=form], main, [class*="application" i], [class*="apply" i], [id*="application" i], [class*="form" i]')) continue
+      const txt = (textOf(t) || t.getAttribute('aria-label') || '').trim()
+      if (!txt || txt.length > 80 || NAV_WORDS.test(txt)) continue
+      const ctl = t.getAttribute('aria-controls')
+      const target = (ctl && document.getElementById(ctl)) || t.nextElementSibling || t.parentElement?.nextElementSibling
+      const hasFields = !!target?.querySelector?.(FIELDS)
+      if (!hasFields && !(SECTION_WORDS.test(txt) && target)) continue
+      press(t)
+      opened++
+    }
+    if (opened) await sleep(250) // let the opened parts draw their boxes
+    return opened
+  }
   window.__jrFilling = true
+  // the boxes this pass looks at: boxes that appear because of an answer ("If yes, which?")
+  // are new for the next pass
+  let passBoxes = null
   try {
+  if (!opts.explain) result.expanded = await expandAll()
+  passBoxes = new Set(deepAll('input, textarea, select'))
   // Education / Experience sections with their own "+ Add" button (Workable, Workday,
   // SmartRecruiters, Greenhouse...). Their boxes are filled one block per item of your Apply
   // kit (fillSections, below), never by the single-question rules: a block's "Start date" is
@@ -1176,7 +1394,16 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
         if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) }
         continue
       }
-      if (!want || conf === 'suggest') { conf = 'sure'; if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) } continue }
+      if (!want || conf === 'suggest') {
+        conf = 'sure'
+        if (group.some(isRequired)) { result.needs.push(d.q.slice(0, 80) || el.name); group.forEach((g) => mark(g, '#b7791f')) }
+        if (!want && (type === 'radio' || group.length > 1)) {
+          const gq = d.q
+          openQ({ el: group[0], q: gq, kind: type, options: group.map((g) => choiceText(ownLabel(g, true) || g.value)), required: group.some(isRequired),
+            isFilled: () => group.some((g) => g.checked), apply: async (ans) => tickGroup(group, type, null, ans, gq, 80) })
+        }
+        continue
+      }
       if (type === 'radio' || group.length > 1) {
         // ticking skills from your list: only the ones you named exactly ("Java" is not "JavaScript");
         // an answer found from similar wording only ticks a choice that says it nearly word for word
@@ -1221,10 +1448,22 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
     if (!want) {
       if (el.tagName === 'TEXTAREA' && d.q.length > 8) result.long.push(d.q.slice(0, 300))
       if (isRequired(el)) { result.needs.push(d.q.slice(0, 80) || el.name); mark(el, '#b7791f') }
+      if (!['file', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'color', 'range'].includes(type)) {
+        const sel = el.tagName === 'SELECT', bq = d.q, box = el
+        openQ({ el, q: bq, kind: sel ? 'select' : el.tagName === 'TEXTAREA' ? 'long' : 'text',
+          options: sel ? [...el.options].filter((o) => o.value !== '' && !/^(-+\s*)?(select|choose|please select)\b/i.test(o.text.trim())).map((o) => choiceText(o.text)) : [],
+          required: isRequired(el), max: el.maxLength > 0 ? el.maxLength : 0,
+          isFilled: () => (sel ? box.selectedIndex > 0 : !!box.value.trim()),
+          apply: async (ans) => {
+            if (sel) return fillBox(box, null, ans, bq, 80)
+            if (!fits(box, bq, ans)) return false
+            setValue(box, ans); counted(box); mark(box, '#1f8a4c', bq.slice(0, 80)); return true
+          } })
+      }
       continue
     }
     if (el.tagName === 'SELECT') {
-      const W = partW || wantsFor(key, want)
+      const W = partW || wantsFor(key, want, null, d.q)
       const hit = bestOption([...el.options].filter((o) => o.value !== ''), W, (o) => o.text, conf === 'guess' ? 80 : 60)
       if (hit) {
         if (W.guessFrom && hit.i >= W.guessFrom) conf = 'guess'
@@ -1266,7 +1505,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       const sa = A, sq = q
       suggest(sq, sa, async () => {
         conf = 'sure'
-        const h = bestOption(btns, { wants: [sa.want] }, (x) => textOf(x))
+        const h = bestOption(btns, wantsFor(key, sa.want, null, sq), (x) => textOf(x))
         if (!h || !h.item.isConnected) return false
         press(h.item); mark(h.item, '#1f8a4c', sq.slice(0, 80)); UI.filled++
         return true
@@ -1274,8 +1513,17 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       conf = 'sure'
       continue
     }
-    if (!A.want) { if (/\*/.test(textOf(grp.parentElement))) result.needs.push(q.slice(0, 80)); continue }
-    const hit = bestOption(btns, { wants: [A.want] }, (x) => textOf(x), conf === 'guess' ? 80 : 60)
+    if (!A.want) {
+      if (/\*/.test(textOf(grp.parentElement))) result.needs.push(q.slice(0, 80))
+      openQ({ el: grp, q, kind: 'radio', options: btns.map((x) => choiceText(textOf(x))), required: false, isFilled: () => btns.some(isPressed),
+        apply: async (ans) => {
+          const h = bestOption(btns, { wants: [ans] }, (x) => textOf(x), 80)
+          if (!h || !h.item.isConnected) return false
+          press(h.item); mark(h.item, '#1f8a4c', q.slice(0, 80)); return true
+        } })
+      continue
+    }
+    const hit = bestOption(btns, wantsFor(key, A.want, null, q), (x) => textOf(x), conf === 'guess' ? 80 : 60)
     if (!hit) { result.needs.push(q.slice(0, 80)); continue }
     press(hit.item)
     mark(hit.item, '#1f8a4c', q.slice(0, 80))
@@ -1432,7 +1680,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       const sa = A, sq = q, sk = key
       suggest(sq, sa, async () => {
         conf = 'sure'
-        const p = await choose(ctrl, inp, wantsFor(sk, sa.want))
+        const p = await choose(ctrl, inp, wantsFor(sk, sa.want, null, sq))
         if (!p) return false
         mark(ctrl, '#1f8a4c', sq.slice(0, 80)); ctrl.dataset.jrFilled = p; UI.filled++
         return true
@@ -1441,9 +1689,21 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') }
       continue
     }
-    if (!want) { if (q) { result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f') } continue }
+    if (!want) {
+      if (q) {
+        result.needs.push(q.slice(0, 80)); mark(ctrl, '#b7791f')
+        const cq = q
+        openQ({ el: ctrl, q: cq, kind: 'combo', options: [], required: true, isFilled: () => !!filledText(ctrl),
+          apply: async (ans) => {
+            const p = await choose(ctrl, inp, wantsFor(null, ans, null, cq), false, 80)
+            if (!p) return false
+            mark(ctrl, '#1f8a4c', cq.slice(0, 80)); ctrl.dataset.jrFilled = p; return true
+          } })
+      }
+      continue
+    }
     const guessing = conf === 'guess'
-    const W = wantsFor(key, want)
+    const W = wantsFor(key, want, null, q)
     const many = key === 'skills_line' && /,/.test(String(want)) && isMulti(ctrl)
     pickedWay = 0
     const picked = many ? await chooseMany(ctrl, inp, String(want).split(',').map((x) => x.trim()).filter(Boolean)) : await choose(ctrl, inp, W, false, guessing ? 80 : null)
@@ -1730,9 +1990,72 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
 
   } finally { window.__jrFilling = false }
   UI.filled += result.filled.length + (result.resume ? 1 : 0)
-  if (result.filled.length || result.needs.length || result.suggested.length || UI.sugg.length) renderUI()
-  for (const el of deepAll('input, textarea, select')) el.dataset.jrSeen = '1'
+  // the boxes of this pass are done; boxes your answers opened ("If yes, which one?") are not
+  for (const el of passBoxes || deepAll('input, textarea, select')) el.dataset.jrSeen = '1'
+  const pass = opts._pass || 0
+  if (!opts.explain && pass < 2) {
+    const fresh = () => deepAll('input:not([type=hidden]), textarea, select').filter((el) => !el.dataset.jrSeen && visible(el)
+      && !['submit', 'button', 'reset', 'image', 'search'].includes((el.type || '').toLowerCase()) && !closestDeep(el, '[data-jr-entry-box]'))
+    if (await waitFor(() => fresh().length, 150)) {
+      const again = await fillPage(data, { ...opts, watch: false, auto: true, resume: null, _pass: pass + 1, _open: open })
+      for (const k of ['filled', 'needs', 'skipped', 'long', 'guessed', 'used', 'suggested']) result[k].push(...(again[k] || []))
+    }
+  }
+  if (!opts._open) {
+    if (result.filled.length || result.needs.length || result.suggested.length || UI.sugg.length || open.length) renderUI()
+    // what is still empty: one AI call for the page, in the background (the page stays yours)
+    const todo = open.filter((o) => o.el.isConnected && !o.isFilled())
+    if (data.ai && todo.length && !opts.explain) { result.aiPending = Math.min(todo.length, 25); askAI(todo.slice(0, 25)) }
+  }
   return result
+
+  // The AI step (see radar/aifill.py in the app): your own answer when a kit / learned question
+  // asks the same, a choice from your skills, or a short draft for an open question. Facts about
+  // you that are not known stay empty for you. Each answer is purple until you check it.
+  async function askAI(items) {
+    window.__jrAiCalls = (window.__jrAiCalls || 0) + 1
+    if (window.__jrAiCalls > 4) return // at most 4 AI calls per page
+    const qs = items.map((o, i) => ({ id: `q${i}`, q: o.q.slice(0, 300), kind: o.kind, options: (o.options || []).slice(0, 40).map((x) => String(x).slice(0, 120)), required: !!o.required, max: o.max || 0 }))
+    UI.aiBusy = qs.length
+    UI.aiNote = ''
+    renderUI()
+    const page = (document.body?.innerText || '').replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, ' ').replace(/\+?\d[\d\s-]{8,}\d/g, ' ').replace(/\s+/g, ' ').slice(0, 6000)
+    let reply = null
+    try {
+      reply = await new Promise((resolve) => {
+        const t = setTimeout(() => resolve({ error: 'AI took too long' }), 100000)
+        chrome.runtime.sendMessage({ type: 'jr-ai-fill', questions: qs, company: opts.company || '', title: opts.title || '', page_text: page, site: host }, (r) => {
+          clearTimeout(t)
+          try { void chrome.runtime.lastError } catch (e) {}
+          resolve(r || { error: 'Job Radar app did not answer' })
+        })
+      })
+    } catch (e) { reply = { error: 'Job Radar app did not answer' } }
+    UI.aiBusy = 0
+    let n = 0
+    if (reply?.error) UI.aiNote = `AI: ${String(reply.error).slice(0, 120)}. The orange boxes are for you.`
+    window.__jrFilling = true
+    try {
+      for (const a of reply?.answers || []) {
+        const o = items[+String(a.id).replace(/\D/g, '')]
+        if (!o || !a.answer || !o.el.isConnected || o.isFilled() || mine(o.el)) continue // you filled it meanwhile
+        conf = 'ai'
+        lastHow = `ai-${a.how || ''}`
+        let ok = false
+        try { ok = await o.apply(String(a.answer)) } catch (e) { ok = false }
+        if (!ok) continue
+        n++
+        if (o.el.dataset) { o.el.dataset.jrHow = lastHow; delete o.el.dataset.jrNeed }
+        UI.need.delete(o.el)
+        if (!UI.ai.has(o.el)) { UI.ai.add(o.el); o.el.style.outline = `2px dashed ${AI_COLOR}` }
+      }
+    } finally { window.__jrFilling = false; conf = 'sure'; lastHow = '' }
+    UI.filled += n
+    if (!reply?.error && !n && items.length) UI.aiNote = 'AI found nothing it could answer safely: the orange boxes are for you.'
+    if (n && !UI.userMin) UI.min = false // open the card: these answers are for you to read
+    renderUI()
+    try { if (n) chrome.runtime.sendMessage({ type: 'jr-filled', n }) } catch (e) {}
+  }
 }
 
 // Put AI drafts into the empty long-answer boxes whose question matches.
@@ -1846,9 +2169,17 @@ export function guardPage(values, opts) {
       const k = q + '|' + a
       if (seen.has(k)) continue
       seen.add(k)
-      out.push({ q, a: a.slice(0, 4000) })
+      out.push({ q, a: a.slice(0, 4000), how: howOf(el, a) })
     }
     return out
+  }
+  // who gave this answer: Job Radar (your kit / learned answers), its AI, a guess, or you
+  function howOf(el, a) {
+    const f = el.dataset.jrFilled
+    if (!f || el.dataset.jrMine === '1') return 'you'
+    if (el.type !== 'radio' && el.type !== 'checkbox' && norm(f) !== a) return 'you'
+    const h = el.dataset.jrHow || ''
+    return /^ai-(write|pick)/.test(h) ? 'ai' : /meaning$|^skills/.test(h) ? 'guess' : 'radar'
   }
 
   function problems() {

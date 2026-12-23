@@ -3,6 +3,7 @@
 Each case is (question, expected):
 - a kit key (or a tuple of keys): the answer must be that key's value from ANSWERS,
 - "bank:<id>": the answer must be that learned answer from BANK,
+- "=<text>": the answer must be exactly this text (e.g. "=Yes" for a skill you list),
 - None: the question must be left empty (another person's details, a different question that
   only looks similar, a negated question, an ID number). Filling these is a wrong fill.
 
@@ -279,7 +280,7 @@ CASES = [
     ("Have you won any hackathon?", None),
     ("Are you okay working at an early-stage startup?", "bank:startup"),
     ("Have you worked with React before?", "bank:react"),
-    ("Do you have experience with Angular?", None),
+    ("Do you have experience with Angular?", "=Yes"),
     ("Do you have hands-on experience with React Native?", None),
     ("How many hours a week are you available?", "bank:hours"),
     ("Are you willing to work at client sites anywhere in India?", "bank:client"),

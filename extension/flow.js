@@ -66,6 +66,7 @@ export async function autofill(tabId, { resumeId, company, title, overwrite, wat
     out.skipped.push(...x.skipped); out.long.push(...x.long)
     out.guessed.push(...(x.guessed || [])); out.used.push(...(x.used || [])); out.suggested.push(...(x.suggested || []))
     out.resume = out.resume || x.resume
+    out.aiPending = (out.aiPending || 0) + (x.aiPending || 0)
   }
   if (out.used.length) api('/api/apply/used', { ids: [...new Set(out.used)] }).catch(() => {})
   if (resumeId && company) api('/api/resumes/remember', { company, id: resumeId }).catch(() => {})

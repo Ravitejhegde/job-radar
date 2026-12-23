@@ -179,7 +179,8 @@ FIRST_RULES: list[dict[str, object]] = [
     {"key": "tenth_year", "match": [r"(10th|\bx\b|ssc|sslc|matric).*(year|passing)",
                                     r"(year|passing)\b.{0,25}\b(10th|ssc|sslc|matric)"]},
     {"key": "ug_degree", "match": [r"(under\s*graduat\w*|\bug\b|bachelor'?s?)\s*(degree|"
-                                   r"qualification|course)?\s*\*?\s*$"]},
+                                   r"qualification|course)?\s*\*?\s*$",
+                                   r"^\s*graduation\s*(degree|qualification|course)\s*\*?\s*$"]},
     {"key": "ug_specialization", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*"
                                            r"(specia|branch|major|stream)"]},
     {"key": "ug_university", "match": [r"(under\s*graduat\w*|\bug\b|bachelor).*universit"]},

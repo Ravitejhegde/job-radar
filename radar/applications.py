@@ -90,6 +90,8 @@ def connect(path: Path) -> sqlite3.Connection:
     for name, kind in _NEW_COLS:
         if name not in have:
             con.execute(f"ALTER TABLE apps ADD COLUMN {name} {kind}")
+    if "how" not in {r[1] for r in con.execute("PRAGMA table_info(answers)")}:
+        con.execute("ALTER TABLE answers ADD COLUMN how TEXT DEFAULT ''")
     con.commit()
     return con
 
@@ -299,8 +301,10 @@ def listing(con: sqlite3.Connection, q: str = "", status: str = "",
         where.append("status = ?")
         args.append(status)
     if q:
-        where.append("(company LIKE ? OR title LIKE ? OR notes LIKE ? OR skills_required LIKE ?)")
-        args += [f"%{q}%"] * 4
+        where.append("(company LIKE ? OR title LIKE ? OR notes LIKE ? OR skills_required LIKE ? "
+                     "OR EXISTS (SELECT 1 FROM answers a WHERE a.app_id = apps.id "
+                     "AND (a.question LIKE ? OR a.answer LIKE ?)))")
+        args += [f"%{q}%"] * 6
     if where:
         sql += " WHERE " + " AND ".join(where)
     order = {"updated": "updated_at DESC", "applied": "applied_on DESC, updated_at DESC",
@@ -384,10 +388,14 @@ _NEVER_KEEP = re.compile(r"password|aadhaa?r|\bpan\b|otp|captcha|bank|ifsc|accou
                          re.I)
 
 
+HOW = ("radar", "ai", "guess", "you")  # who gave an answer: autofill, its AI, a guess, you
+
+
 def save_answers(con: sqlite3.Connection, app_id: int, items: list[dict[str, str]],
                  page: str = "") -> int:
-    """What you answered on the form, kept with the application (never passwords or IDs).
-    A question answered again (next page, second Submit) replaces the old answer."""
+    """What you answered on the form, kept with the application (never passwords or IDs), with
+    who gave each answer (HOW). A question answered again (next page, second Submit) replaces
+    the old answer."""
     n = 0
     now = _now()
     for it in items[:300]:
@@ -395,9 +403,11 @@ def save_answers(con: sqlite3.Connection, app_id: int, items: list[dict[str, str
         a = str(it.get("a") or "").strip()[:4000]
         if not q or not a or _NEVER_KEEP.search(q):
             continue
+        how = str(it.get("how") or "")
         con.execute("DELETE FROM answers WHERE app_id = ? AND question = ?", (app_id, q))
-        con.execute("INSERT INTO answers (app_id, at, page, question, answer) VALUES (?,?,?,?,?)",
-                    (app_id, now, page[:500], q, a))
+        con.execute("INSERT INTO answers (app_id, at, page, question, answer, how) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (app_id, now, page[:500], q, a, how if how in HOW else ""))
         n += 1
     con.commit()
     return n
@@ -405,4 +415,28 @@ def save_answers(con: sqlite3.Connection, app_id: int, items: list[dict[str, str
 
 def answers_for(con: sqlite3.Connection, app_id: int) -> list[dict[str, Any]]:
     return [dict(r) for r in con.execute(
-        "SELECT at, page, question, answer FROM answers WHERE app_id = ? ORDER BY id", (app_id,))]
+        "SELECT at, page, question, answer, how FROM answers WHERE app_id = ? ORDER BY id",
+        (app_id,))]
+
+
+def search_answers(con: sqlite3.Connection, q: str, limit: int = 40) -> list[dict[str, Any]]:
+    """Your answers on earlier applications whose question or answer has these words (newest
+    first, one per question and answer), to reuse on a new form."""
+    words = [w for w in re.split(r"\s+", q.strip()) if len(w) >= 2][:6]
+    if not words:
+        return []
+    cond = " AND ".join(["(a.question LIKE ? OR a.answer LIKE ?)"] * len(words))
+    args: list[Any] = [x for w in words for x in (f"%{w}%", f"%{w}%")]
+    out, seen = [], set()
+    for r in con.execute(
+            "SELECT a.question, a.answer, a.how, a.at, p.id AS app_id, p.company, p.title "
+            f"FROM answers a JOIN apps p ON p.id = a.app_id WHERE {cond} "
+            "ORDER BY a.at DESC, a.id DESC LIMIT 400", args):
+        key = (r["question"].lower(), r["answer"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(dict(r))
+        if len(out) >= limit:
+            break
+    return out

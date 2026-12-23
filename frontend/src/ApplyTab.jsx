@@ -91,7 +91,7 @@ function Resumes() {
   )
 }
 
-const SRC = { typed: ['Typed by you', 'info'], corrected: ['Your correction', 'warn'], picked: ['Picked in a dropdown', 'info'], manual: ['Added here', 'neutral'] }
+const SRC = { typed: ['Typed by you', 'info'], corrected: ['Your correction', 'warn'], picked: ['Picked in a dropdown', 'info'], kept: ['AI answer you sent', 'info'], manual: ['Added here', 'neutral'] }
 
 function LearnedAnswers() {
   const [rows, setRows] = useState(null)
@@ -117,7 +117,7 @@ function LearnedAnswers() {
     <section className="card learned">
       <h3>Learned answers ({rows.length})</h3>
       <p className="hint">
-        Answers the extension learned from forms: what you typed, what you corrected (kept for that site only) and what you picked in dropdowns.
+        Answers the extension learned from forms: what you typed, what you corrected (kept for that site only), what you picked in dropdowns, and AI answers you sent without changing them.
         It fills them next time. When a form words a question differently, it guesses from similar wording and marks the field <b style={{ color: '#2f6fde' }}>blue</b> for you to check.
         IDs, bank details, passwords and consent boxes are never learned.
       </p>

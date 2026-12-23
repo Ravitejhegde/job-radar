@@ -347,9 +347,17 @@
       else a = clean(el.value)
       if (!a || NEVER.test(a) || seen.has(q + '|' + a)) continue
       seen.add(q + '|' + a)
-      out.push({ q, a: a.slice(0, 4000) })
+      out.push({ q, a: a.slice(0, 4000), how: howOf(el, a) })
     }
     return out.slice(0, 150)
+  }
+  // who gave this answer (Job Radar autofill marks the boxes it fills): radar, ai, guess or you
+  function howOf(el, a) {
+    const f = el.dataset.jrFilled
+    if (!f || el.dataset.jrMine === '1') return 'you'
+    if (el.type !== 'radio' && el.type !== 'checkbox' && clean(f) !== a) return 'you'
+    const h = el.dataset.jrHow || ''
+    return /^ai-(write|pick)/.test(h) ? 'ai' : /meaning$|^skills/.test(h) ? 'guess' : 'radar'
   }
   const resumeFile = () => {
     for (const el of document.querySelectorAll('input[type=file]')) {

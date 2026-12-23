@@ -18,6 +18,32 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.11.0 (Job Radar v6.31): fills every field, AI for the rest
+
+- **Opens hidden parts of the form.** Closed sections ("Additional questions", accordions,
+  "Show more") are opened and filled. Questions that appear only after an answer ("If yes,
+  which cities?") are filled too, in a second pass.
+- **Smarter dropdowns and radio buttons.** Ranges are understood: "0-1 Years" or "Fresher" for
+  0 years, "5 - 8 LPA" or "₹3,00,000 - ₹6,00,000" for 6 LPA, "Immediate joiner" or "Within 15
+  days" for notice, "22-25" for your age, "8 - 9" for CGPA 8.2. Bangalore = Bengaluru (and
+  Mysore, Mangalore, Gurgaon, Bombay...). "Do you have experience in Java and SQL?" gets Yes only
+  when both are in your skills (outlined blue). Tested on 66 choice questions: 100% right, none
+  wrong.
+- **AI for what is left (purple).** When the Job Radar app has your OpenRouter key, the
+  questions autofill could not answer go to the AI: it finds the same question in your kit
+  ("Hometown" = your city), picks from the options using your skills, or writes a short answer
+  to open questions ("Tell us about a project"). Its answers are outlined **purple dashed**:
+  read and edit them. Facts about you that are not in your kit (marks, dates, IDs, salary,
+  family) are never guessed: they stay orange for you. The AI sees only the questions, the job
+  description, your skills/projects and the wording of your kit questions: never your
+  contact details, IDs, marks or answers. Turn it off in Settings > "AI on application forms".
+- **Learns by itself.** An AI answer you send without changing it becomes your learned answer
+  ("AI answer you sent"), so the next form fills it without AI. Company names in what you
+  type become {company}, so "Why do you want to join Acme?" fits the next company too.
+- **Better history.** Each answer kept with an application says who gave it: Autofill, AI
+  (kept by you), a guess or You. Search box on Applications also finds your past answers, with
+  a Copy button to reuse them.
+
 ## New in 1.10.0 (Job Radar v6.28)
 
 - **Clean application history.** Jobs saved from any site get a real role name and company: no

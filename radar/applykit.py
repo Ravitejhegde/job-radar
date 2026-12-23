@@ -170,14 +170,19 @@ RULES: list[dict[str, object]] = [
     {"key": "pronouns", "match": [r"pronoun"]},
     {"key": "marital_status", "match": [r"marital"]},
     {"key": "dob", "match": [r"date\s*of\s*birth", r"\bdob\b", r"birth\s*date"]},
+    {"key": "age", "match": [r"^\s*(your\s*|current\s*|present\s*)?age\b(?!\s*of\b)",
+                             r"\bage\s*(in\s*years|group|bracket|range|as on)"],
+     "avoid": [r"\b(father|mother|spouse|child|parent|company|limit|relax)"]},
     {"key": "current_title", "match": [r"current\s*(job\s*)?(title|designation|role|position)"]},
     {"key": "current_company", "match": [r"current\s*(company|employer|organi[sz]ation)",
                                          r"present\s*(company|employer)", r"most recent employer"]},
     {"key": "relevant_exp", "match": [r"relevant\s*experience"]},
     {"key": "total_exp", "match": [r"total\s*(years\s*of\s*)?(work\s*|professional\s*)?experience",
-                                   r"years\s*of\s*(\w+\s*){0,2}experience",
+                                   r"years?\s*of\s*(\w+\s*){0,2}experience",
                                    r"experience\s*\(?in\s*years", r"how many years",
-                                   r"overall\s*(work\s*|professional\s*)?experience"]},
+                                   r"overall\s*(work\s*|professional\s*)?experience",
+                                   r"^\s*(work\s*|professional\s*|job\s*)?experience\s*(level|status)?"
+                                   r"\s*\*?\s*$"]},
     {"key": "current_ctc", "match": [r"current\s*(ctc|salary|compensation|package)",
                                      r"present\s*(ctc|salary)",
                                      r"(current|present)\b.{0,25}\b(ctc|salary|compensation|"
@@ -194,7 +199,10 @@ RULES: list[dict[str, object]] = [
                                     r"earliest.*(start|join)", r"date of joining",
                                     r"how (soon|early|quickly) can you (start|join)",
                                     r"when (can|could|would|will) you (be able to )?(start|join)",
-                                    r"availability"]},
+                                    r"availability", r"joining\s*(time|period|timeline)",
+                                    r"expected\s*(date\s*of\s*)?join",
+                                    r"time\s*(needed\s*|required\s*)?to\s*join",
+                                    r"(can|could|will|would) you join"]},
     {"key": "pg_degree", "match": [r"(post\s*graduat\w*|pg|master'?s?)\s*(degree|qualification)",
                                    r"highest\s*(degree|qualification|education)",
                                    r"^\s*degree\s*\*?\s*$"]},
@@ -287,7 +295,7 @@ class BankItem(BaseModel):
     site: str = ""  # "" = every site; else only this site (e.g. adaglobal.darwinbox.com)
     field: str = ""  # the form field's own name/id on that site, when known
     kind: str = "text"  # text | select | radio | combo
-    source: str = "manual"  # manual | typed | corrected | picked
+    source: str = "manual"  # manual | typed | corrected | picked | kept (AI answer you sent)
     uses: int = 0
     created_at: str = ""
     updated_at: str = ""
@@ -409,6 +417,11 @@ def values(kit: ApplyKit, profile: CareerProfile | None) -> dict[str, str]:
         out.setdefault("is_fresher", "No" if years > 0 else "Yes")
     out.setdefault("phone_type", "Mobile")
     out["phone_full"] = f"{out.get('phone_code', '+91')} {out.get('phone', '')}".strip()
+    born = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(out.get("dob", "")))
+    if born:  # "Age" / "Age group" questions: your age today, from your date of birth
+        today = datetime.now(UTC).date()
+        y, m, d = (int(x) for x in born.groups())
+        out.setdefault("age", str(today.year - y - ((today.month, today.day) < (m, d))))
     return out
 
 

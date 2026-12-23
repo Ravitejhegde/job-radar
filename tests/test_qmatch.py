@@ -56,6 +56,8 @@ def score(vals, cases, out):
             good = set()
         elif isinstance(exp, str) and exp.startswith("bank:"):
             good = {bank[exp[5:]]}
+        elif isinstance(exp, str) and exp.startswith("="):
+            good = {exp[1:]}
         else:
             good = {vals.get(k, "") for k in (exp if isinstance(exp, tuple) else (exp,))} - {""}
         if conf == "suggest" or want is None:

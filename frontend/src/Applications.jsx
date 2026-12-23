@@ -280,6 +280,11 @@ function AppRow({ r, onOpen }) {
   )
 }
 
+// Who gave each answer on the form (saved by the extension when you pressed Submit)
+const HOW = { radar: ['Autofill', 'good'], ai: ['AI, kept by you', 'ai'], guess: ['Autofill guess', 'info'], you: ['You', 'neutral'] }
+const HowPill = ({ how }) => HOW[how] ? <span className={'pill how ' + HOW[how][1]}>{HOW[how][0]}</span> : null
+const copy = (t) => navigator.clipboard?.writeText(t)
+
 // Your answers on the form, and follow-up / referral messages to copy (never sent by the app).
 function Extras({ id }) {
   const [ans, setAns] = useState(null)
@@ -303,8 +308,45 @@ function Extras({ id }) {
         </div>
       )}
       {show && ans && (
-        <table className="table small"><tbody>
-          {ans.map((x, i) => <tr key={i}><td className="muted">{x.question}</td><td>{x.answer}</td></tr>)}
+        <>
+          <p className="muted small">{['radar', 'ai', 'guess', 'you'].map((h) => [h, ans.filter((x) => x.how === h).length]).filter(([, n]) => n).map(([h, n]) => `${HOW[h][0]}: ${n}`).join(' · ')}</p>
+          <table className="table small answers"><tbody>
+            {ans.map((x, i) => (
+              <tr key={i}>
+                <td className="muted">{x.question}</td>
+                <td>{x.answer}</td>
+                <td className="nowrap"><HowPill how={x.how} />{x.answer.length > 40 && <button className="ghost icon" title="Copy" onClick={() => copy(x.answer)}><Copy size={13} /></button>}</td>
+              </tr>
+            ))}
+          </tbody></table>
+        </>
+      )}
+    </div>
+  )
+}
+
+// Your answers on earlier forms that match the search (to copy into a new form)
+function PastAnswers({ q }) {
+  const [rows, setRows] = useState(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (q.trim().length < 3) { setRows(null); return }
+    const t = setTimeout(() => get('/api/answers/search?' + new URLSearchParams({ q })).then((d) => setRows(d.answers)).catch(() => setRows(null)), 250)
+    return () => clearTimeout(t)
+  }, [q])
+  if (!rows?.length) return null
+  return (
+    <div className="card past-answers">
+      <button className="ghost" onClick={() => setOpen(!open)}><Pencil size={14} /> {open ? 'Hide' : 'Show'} your {rows.length} past answers with “{q.trim()}”</button>
+      {open && (
+        <table className="table small answers"><tbody>
+          {rows.map((x, i) => (
+            <tr key={i}>
+              <td className="muted">{x.question}<div className="small">{x.company}{x.title ? ` · ${x.title}` : ''} · {x.at.slice(0, 10)}</div></td>
+              <td>{x.answer}</td>
+              <td className="nowrap"><HowPill how={x.how} /><button className="ghost icon" title="Copy" onClick={() => copy(x.answer)}><Copy size={13} /></button></td>
+            </tr>
+          ))}
         </tbody></table>
       )}
     </div>
@@ -416,7 +458,7 @@ export default function Applications() {
       </div>
 
       <div className="toolbar">
-        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company, role, skill, notes" />
+        <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search company, role, skill, notes, your answers" />
         {view === 'table' && (
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">All stages</option>
@@ -440,6 +482,7 @@ export default function Applications() {
         <button className="primary" onClick={() => setAdding(true)}><Plus size={15} /> Add</button>
       </div>
 
+      <PastAnswers q={q} />
       <EmailBox onDone={load} />
       {adding && <AddForm statuses={data.statuses} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); load() }} />}
 

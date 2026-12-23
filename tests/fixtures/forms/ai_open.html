@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply: Software Engineer, Example Co</title>
+<style>body{font:14px system-ui;max-width:720px;margin:20px auto} .acc-body[hidden]{display:none} label{display:block;margin-top:10px}</style>
+</head><body>
+<h1>Software Engineer</h1>
+<p>We build payment software in Python and React. You will write APIs and tests.</p>
+<form id="f" onsubmit="window.submitted = true; return false">
+  <!-- an accordion section that starts closed -->
+  <div class="acc">
+    <button type="button" class="acc-head" aria-expanded="false" aria-controls="sec-personal">Personal details</button>
+    <div class="acc-body" id="sec-personal" hidden>
+      <label for="fn">First name</label><input id="fn" name="first_name">
+      <label for="city">City</label><input id="city" name="city">
+    </div>
+  </div>
+  <!-- a <details> part that starts closed -->
+  <details id="more"><summary>Additional questions</summary>
+    <label for="proud">Tell us about a project you are proud of</label><textarea id="proud" name="proud"></textarea>
+  </details>
+  <label for="why">Why do you want to join Example Co?</label><textarea id="why" name="why"></textarea>
+  <!-- a question that opens another one when answered -->
+  <label for="reloc">Are you willing to relocate?</label>
+  <select id="reloc" name="reloc"><option value="">Select</option><option>Yes</option><option>No</option></select>
+  <div id="reloc-more"></div>
+  <!-- questions nothing in the kit answers -->
+  <label for="lang">Which language do you enjoy most?</label>
+  <select id="lang" name="lang"><option value="">Select</option><option>Java</option><option>Python</option><option>Go</option></select>
+  <fieldset><legend>Have you used Docker?</legend>
+    <label><input type="radio" name="docker" value="Yes"> Yes</label><label><input type="radio" name="docker" value="No"> No</label></fieldset>
+  <label for="home">Hometown</label><input id="home" name="home">
+  <label for="focc">Father's occupation</label><input id="focc" name="focc">
+  <button type="submit">Submit</button>
+</form>
+<script>
+  document.querySelector('.acc-head').addEventListener('click', (e) => {
+    const b = e.currentTarget, body = document.getElementById(b.getAttribute('aria-controls'))
+    const open = b.getAttribute('aria-expanded') === 'true'
+    b.setAttribute('aria-expanded', String(!open)); body.hidden = open
+  })
+  document.getElementById('reloc').addEventListener('change', (e) => {
+    const box = document.getElementById('reloc-more')
+    box.innerHTML = e.target.value === 'Yes'
+      ? '<label for="locs">Preferred locations</label><input id="locs" name="locs">' : ''
+  })
+</script>
+</body></html>

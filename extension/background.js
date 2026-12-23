@@ -119,6 +119,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       .catch(() => reply(null))
     return true
   }
+  if (msg?.type === 'jr-ai-fill') {
+    // the questions autofill left empty: the app asks the AI (your answers never leave the app)
+    api('/api/apply/ai-fill', { questions: msg.questions || [], company: msg.company || '', title: msg.title || '', page_text: msg.page_text || '', site: msg.site || '' })
+      .then((r) => reply(r))
+      .catch(() => reply({ answers: [], error: 'Job Radar app is not running' }))
+    return true
+  }
   if (msg?.type === 'jr-filled' && tabId) badge(tabId, '✓', '#1f8a4c')
   if (msg?.type === 'jr-submit' && tabId) onSubmit(tabId, msg)
   if (msg?.type === 'jr-done' && tabId) onDone(tabId, msg)
