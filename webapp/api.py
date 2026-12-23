@@ -268,6 +268,8 @@ def _task(name: str) -> Task:
     elif name == "inbox_scan":
         args = ["-m", "radar.inbox", "--db", str(Paths.inbox_db), "--apps", str(Paths.apps_db),
                 "--root", str(Paths.root), "--home", str(Paths.home)]
+        if not home_mod.settings(Paths.home).get("inbox_ai", True):
+            args.append("--no-ai")
     elif name == "drives_check":
         args = ["-m", "radar.drives", "--file", str(Paths.home / "drives.json"),
                 "--sources", str(Paths.root / "drives.yaml")]
@@ -1603,6 +1605,7 @@ def inbox_list(view: str = "important", q: str = "", days: int = 30,
     accs = [{"slot": a.slot, "address": a.user, "has_password": bool(a.password),
              "last": c["accounts"].get(a.user.lower())} for a in inbox.accounts()]
     return {"configured": inbox.is_configured(), "address": user, "host": host,
+            "ai_on": ai.is_configured() and home_mod.settings(Paths.home).get("inbox_ai", True),
             "accounts": accs, "items": items, "counts": c, "running": bool(t and t.running),
             "categories": {k: v[0] for k, v in inbox.CATEGORIES.items()}}
 
@@ -1621,8 +1624,9 @@ def inbox_summary() -> dict[str, Any]:
     finally:
         con.close()
     keys = ("msgid", "label", "company", "subject", "received", "category", "account", "seen",
-            "open_url", "when_text")
+            "open_url", "when_text", "urgent", "ai_summary", "ai_action", "ai_deadline")
     return {"important": c["important"], "unseen_important": c["unseen_important"],
+            "urgent": c["by_category"].get("urgent", 0),
             "top": [{k: r[k] for k in keys} for r in top[:3]],
             "recent": [{k: r[k] for k in keys} for r in top]}
 
@@ -2143,6 +2147,7 @@ class SettingsIn(BaseModel):
     fetch_every_minutes: int | None = None
     govt_every_hours: int | None = None
     inbox_every_minutes: int | None = None
+    inbox_ai: bool | None = None
     notify: bool | None = None
 
 

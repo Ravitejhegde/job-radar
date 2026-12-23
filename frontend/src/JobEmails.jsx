@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { BadgeCheck, CalendarClock, CheckCircle2, ExternalLink, Landmark, Mail, MailCheck, Megaphone, Plus, RotateCcw, Search, Star, Trash2, UserRound, XCircle } from 'lucide-react'
+import { AlertTriangle, Sparkles, BadgeCheck, CalendarClock, CheckCircle2, ExternalLink, Landmark, Mail, MailCheck, Megaphone, Plus, RotateCcw, Search, Star, Trash2, UserRound, XCircle } from 'lucide-react'
 import { del, get, post } from './api.js'
 import { Field, PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
 
@@ -9,6 +9,7 @@ const VIEWS = [
   { id: 'openings', label: 'New openings' },
   { id: 'govt', label: 'Government' },
   { id: 'all', label: 'All job emails' },
+  { id: 'ads', label: 'Ads & other' },
   { id: 'done', label: 'Done' },
 ]
 const LOOK = {
@@ -21,11 +22,14 @@ const LOOK = {
   update: { tone: 'neutral', icon: MailCheck },
   openings: { tone: 'neutral', icon: Mail },
   rejected: { tone: 'bad', icon: XCircle },
+  promo: { tone: 'neutral', icon: Megaphone },
+  not_job: { tone: 'neutral', icon: Mail },
 }
 const STATUS_LABEL = { interview: 'Interview', assessment: 'Online test', offer: 'Offer', rejected: 'Rejected' }
 
 function Mailboxes({ accounts, onSaved, open: startOpen }) {
   const [open, setOpen] = useState(startOpen)
+  const [adding, setAdding] = useState(false)
   const [addr, setAddr] = useState('')
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
@@ -41,12 +45,25 @@ function Mailboxes({ accounts, onSaved, open: startOpen }) {
     if (!window.confirm(`Stop reading ${a.address}? Emails already found stay here.`)) return
     await del(`/api/inbox/accounts/${a.slot}`); onSaved()
   }
+  if (!open && !startOpen) {
+    return (
+      <div className="mailbox-strip">
+        {accounts.map((a) => (
+          <span key={a.slot} className={'pill ' + (!a.has_password || (a.last && !a.last.ok) ? 'bad' : 'neutral')} title={a.last?.error || ''}>
+            <Mail size={12} /> {a.address}{a.last && !a.last.ok ? ' · login failed' : ''}
+          </span>
+        ))}
+        <button className="ghost small" onClick={() => setOpen(true)}>Manage mailboxes</button>
+      </div>
+    )
+  }
   return (
     <section className="card">
       <div className="row" style={{ margin: 0, alignItems: 'center' }}>
         <h3 style={{ margin: 0 }}><Mail size={16} /> Mailboxes ({accounts.length})</h3>
         <span className="spacer" />
-        {!startOpen && <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Close' : <><Plus size={14} /> Add or change a mailbox</>}</button>}
+        {!startOpen && !adding && <button className="ghost" onClick={() => setAdding(true)}><Plus size={14} /> Add a mailbox / new app password</button>}
+        {!startOpen && <button className="ghost" onClick={() => { setOpen(false); setAdding(false) }}>Close</button>}
       </div>
       {accounts.map((a) => (
         <div key={a.slot} className="mailbox-row">
@@ -60,7 +77,7 @@ function Mailboxes({ accounts, onSaved, open: startOpen }) {
           <button className="ghost small" onClick={() => remove(a)}><Trash2 size={14} /> Remove</button>
         </div>
       ))}
-      {(open || startOpen) && (
+      {(adding || startOpen) && (
         <>
           <p>Add each Gmail account here (up to 4), each with <b>its own</b> app password. Job Radar reads them <b>only on this PC</b>, read-only: it never marks mail as read, moves, deletes or sends anything, and no email text goes to AI or any website.</p>
           <ol className="steps">
@@ -95,6 +112,7 @@ function EmailCard({ e, onChanged }) {
   return (
     <div className={'card mail-item' + (e.important ? ' important' : '') + (e.seen ? '' : ' unseen')}>
       <div className="mail-head">
+        {e.urgent && <span className="pill bad"><AlertTriangle size={13} /> Urgent</span>}
         <span className={'pill ' + look.tone}><Icon size={13} /> {e.label}</span>
         {e.company && <b>{e.company}</b>}
         {e.app_title && <span className="muted small">· your application: {e.app_title}</span>}
@@ -103,8 +121,13 @@ function EmailCard({ e, onChanged }) {
       </div>
       <div className="mail-subject">{e.subject}</div>
       <div className="muted small">{e.sender}{e.account && <> · to <b>{e.account}</b></>}</div>
-      {e.summary && <p className="mail-summary">{e.summary}</p>}
-      {e.when_text && !e.summary?.includes(e.when_text) && <p className="mail-when"><CalendarClock size={14} /> {e.when_text}</p>}
+      {e.ai_summary
+        ? <p className="mail-summary"><Sparkles size={13} className="ai-mark" /> {e.ai_summary}</p>
+        : e.summary && <p className="mail-summary">{e.summary}</p>}
+      {(e.ai_action || e.ai_deadline) && (
+        <p className="mail-when"><CalendarClock size={14} /> {e.ai_action}{e.ai_deadline ? `${e.ai_action ? ' · ' : ''}by ${new Date(e.ai_deadline + 'T00:00:00').toLocaleDateString([], { day: 'numeric', month: 'short' })}` : ''}</p>
+      )}
+      {!e.ai && e.when_text && !e.summary?.includes(e.when_text) && <p className="mail-when"><CalendarClock size={14} /> {e.when_text}</p>}
       {e.jobs?.length > 0 && (
         <ul className="mail-jobs">
           {e.jobs.map((j, i) => (
@@ -159,13 +182,18 @@ export default function JobEmails() {
       </PageHeader>
       {err && <p className="error">{err}</p>}
       {!d && !err && <div className="spinner" />}
-      {d && <Mailboxes accounts={d.accounts} onSaved={load} open={!d.configured} />}
+      {d && <Mailboxes key={d.configured ? 'on' : 'off'} accounts={d.accounts} onSaved={load} open={!d.configured} />}
       {d && d.configured && (
         <>
           <p className="muted small">
-            Checking {d.accounts.length > 1 ? `${d.accounts.length} mailboxes` : <b>{d.address}</b>} every hour, read-only, on this PC.
-            {last ? <> Last check {timeAgo(last.at)}: {last.read} emails read, {last.found} about jobs.</> : ' First check is running…'}
+            {last ? <>Checked {timeAgo(last.at)} · {last.found} job emails. </> : 'First check is running… '}
+            {d.ai_on ? 'AI checks each email is real (passwords, numbers and links are removed first).' : <>AI check is off: labels come from rules. <a href="#/setup">Add an AI key in Settings</a>.</>}
           </p>
+          {c?.by_category?.urgent > 0 && view !== 'important' && (
+            <button type="button" className="card mail-banner urgent" onClick={() => setView('important')}>
+              <AlertTriangle size={18} /><b>{c.by_category.urgent} urgent job email{c.by_category.urgent > 1 ? 's' : ''}</b><span className="spacer" /><span className="link">Show</span>
+            </button>
+          )}
           {d.accounts.length > 1 && (
             <div className="chips" style={{ marginBottom: 8 }}>
               {[{ address: '' }, ...d.accounts].map((a) => (

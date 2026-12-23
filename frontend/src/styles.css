@@ -380,3 +380,6 @@ ol.steps { margin: 8px 0 12px; padding-left: 20px; line-height: 1.7; }
 .bell-item { padding: 9px 8px; border-radius: 8px; border-bottom: 1px solid var(--line); }
 .bell-item.unseen { background: var(--accent-soft); }
 .bell-subject { font-weight: 600; margin: 2px 0; font-size: 13.5px; }
+.mailbox-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.mail-banner.urgent { border-left-color: var(--bad); color: var(--bad); }
+.ai-mark { color: var(--accent); vertical-align: -2px; }

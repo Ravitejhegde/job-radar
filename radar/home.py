@@ -65,7 +65,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 def settings(base: Path) -> dict:
     return {"backup_copy_dir": "", "start_with_windows": True, "fetch_every_minutes": 60,
-            "govt_every_hours": 6, "inbox_every_minutes": 60, "notify": True, **_read_json(base / "settings.json")}
+            "govt_every_hours": 6, "inbox_every_minutes": 60, "inbox_ai": True, "notify": True, **_read_json(base / "settings.json")}
 
 
 def save_settings(base: Path, changes: dict) -> dict:

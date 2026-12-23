@@ -264,3 +264,84 @@ def test_add_and_remove_mailbox(client, monkeypatch):  # noqa: F811
     assert [a["address"] for a in got] == ["TWO@gmail.com"]
     assert client.post("/api/inbox/accounts", json={"address": "three@gmail.com",
                        "password": "abcdabcdabcdabcd"}).json()["slot"] == 1
+
+
+# ----------------------------------------------------------------- v6.30: AI second look
+
+SCREENSHOT_CASES = [
+    # the two wrong labels Ravitej saw, plus the govt mail with a password in it
+    ("Ravitej, 54 roles are live on the portal today.",
+     "Tanya from AccioJob <tanyasingh@acciojob-team.org>",
+     "Hi Ravitej, 54 roles are live. In-Person Hiring Drives 3 roles. Walk in to an AccioJob "
+     "Skill Centre, clear the in-person assessment and get shortlisted for the company rounds.",
+     {"List-Unsubscribe": "<https://x/u>"}),
+    ("Walk-in interview | Operations Intern in Bengaluru",
+     "Sfj Business Solutions <ta7124c2ZqYnMuY29t@naukri.com>",
+     "We are hiring Operations Interns. If you are interested, please send your resume, "
+     "current city and earliest joining date to ta7124@sfjbs.com.", None),
+]
+
+
+def test_screenshot_mails_are_not_shortlist_or_offer():
+    for subject, sender, body, headers in SCREENSHOT_CASES:
+        f = inbox.read_message(_msg(subject, sender, body, headers=headers))
+        assert f.category not in ("interview", "offer"), subject
+        assert f.when == ""  # the subject is never shown as a date
+
+
+def test_passwords_hidden_everywhere():
+    f = inbox.read_message(_msg(
+        "Application for Direct Recruitment for the post of Officers",
+        "IBPRBI <ibpsreg@ibps.in>",
+        "Dear RAVITEJ HEGDE, Provisional Registration Number: 831778 Password: 63ZETCB Note: "
+        "your application has been registered. OTP is 482910."))
+    assert f.category == "govt"
+    assert "63ZETCB" not in f.summary + f.excerpt and "482910" not in f.excerpt
+    from radar.inbox_ai import scrub
+    sent = scrub(f.excerpt + " call 9876543210 or mail me@x.com https://ibps.in/login?t=abc")
+    for secret in ("63ZETCB", "831778", "482910", "9876543210", "me@x.com", "ibps.in/login"):
+        assert secret not in sent
+
+
+def test_ai_check_relabels_and_flags_urgent(tmp_path, monkeypatch):
+    from datetime import date
+
+    from radar import inbox_ai, quota
+
+    monkeypatch.setattr(quota, "_path", lambda: tmp_path / "quota.json")
+    con = inbox.connect(tmp_path / "inbox.db")
+    mails = [inbox.read_message(_msg(*CASES[2][:3])),          # real test (Infosys)
+             inbox.read_message(_msg(*CASES[8][:3]))]          # TCS drive mail
+    mails[1].category, mails[1].score = "interview", 95        # pretend the rules got it wrong
+    inbox.save(con, mails)
+    sent = {}
+
+    def fake_chat(system, user, schema, name):
+        sent["user"] = user
+        return {"emails": [
+            {"id": 0, "kind": "assessment", "real_action": True, "urgent": True,
+             "summary": "Infosys sent your online test on HackerRank.",
+             "action": "Take the test", "deadline": "2026-12-21"},
+            {"id": 1, "kind": "interview", "real_action": False, "urgent": False,
+             "summary": "Fresher site advertises a TCS drive.", "action": "", "deadline": ""},
+        ]}
+
+    out = inbox_ai.check(con, chat=fake_chat, today=date(2026, 12, 19))
+    assert out == {"checked": 2, "calls": 1, "error": None}
+    assert "hackerrank.com/test" not in sent["user"]  # links never leave the PC
+    rows = {r["category"]: r for r in inbox.listing(con, "all")}
+    assert rows["assessment"]["urgent"] and rows["assessment"]["ai_action"] == "Take the test"
+    assert "openings" in rows  # "interview" that is not about you is demoted
+    imp = inbox.listing(con, "important")
+    assert [r["category"] for r in imp] == ["assessment"]
+    assert inbox_ai.check(con, chat=fake_chat)["checked"] == 0  # each email checked once
+
+
+def test_ai_off_keeps_rules(tmp_path, monkeypatch):
+    from radar import inbox_ai
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    con = inbox.connect(tmp_path / "inbox.db")
+    inbox.save(con, [inbox.read_message(_msg(*CASES[0][:3]))])
+    assert "AI is off" in inbox_ai.check(con)["error"]
+    assert inbox.listing(con, "important")[0]["category"] == "interview"

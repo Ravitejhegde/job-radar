@@ -45,6 +45,8 @@ CATEGORIES: dict[str, tuple[str, int]] = {
     "update": ("Application update", 55),
     "openings": ("New openings", 50),
     "rejected": ("Not selected", 40),
+    "promo": ("Ad / promotion", 15),
+    "not_job": ("Not about jobs", 0),
 }
 IMPORTANT = 65
 # what an application moves to when this kind of email arrives
@@ -85,8 +87,8 @@ _NOISE = re.compile(
 _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("offer", re.compile(
         r"offer letter|pleased to offer|offer of employment|we are (?:delighted|happy|excited) to "
-        r"offer|letter of intent|extend(?:ing)? (?:an|this) offer|onboarding (?:details|form|"
-        r"documents)|joining (?:date|formalities|letter)", re.I)),
+        r"offer|letter of intent|extend(?:ing)? (?:an|this) offer|appointment letter|joining "
+        r"letter", re.I)),
     ("rejected", re.compile(
         r"unfortunately,? (?:we|after|your|the)|regret to inform|not (?:be )?(?:moving|"
         r"proceed\w*) (?:forward|ahead|further|with your)|decided to (?:move|proceed|go) "
@@ -98,10 +100,11 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
         r"interview (?:invitation|invite|schedul\w*|slot|round|call|confirmation|details|with)|"
         r"schedule (?:an? |your )?(?:interview|call|chat|discussion)|invite you (?:to|for) "
         r"(?:an? |the )?(?:interview|discussion|conversation|round)|technical (?:round|interview)|"
-        r"hr (?:round|interview|discussion)|face[- ]to[- ]face|you(?:'ve| have) been "
-        r"shortlisted|shortlisted for|selected for (?:the )?(?:next|interview|final)|"
-        r"(?:moved?|move|progress\w*) (?:you )?(?:to|into) the next (?:round|stage|step)|"
-        r"next round|cleared (?:the )?(?:test|round|assessment)|book (?:a|your) (?:slot|time)",
+        r"hr (?:round|interview|discussion)|(?:you|your (?:profile|application|candidature|"
+        r"resume|cv))(?:'ve| have| has| are| is)? (?:been )?shortlisted|selected for (?:the )?"
+        r"(?:next|interview|final)|(?:moved?|move|progress\w*) (?:you|your \w+ )?(?:to|into) "
+        r"the next (?:round|stage|step)|you(?:'ve| have)? cleared (?:the )?(?:test|round|"
+        r"assessment)|book (?:a|your) (?:slot|time)",
         re.I)),
     ("assessment", re.compile(
         r"(?:online|coding|aptitude|technical|written) (?:test|assessment|challenge|round|exam)|"
@@ -133,14 +136,14 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
         r"viewed your (?:profile|application)|in review|being reviewed", re.I)),
     ("openings", re.compile(
         r"jobs? (?:for you|alert|matching|you may|recommended)|new jobs?|matching jobs?|"
-        r"recommended jobs?|is hiring|are hiring|\d+\+? (?:new )?(?:jobs|openings)|"
+        r"recommended jobs?|is hiring|are hiring|\d+\+? (?:new )?(?:jobs|openings|roles)|"
         r"jobs? based on|top jobs|apply (?:now|today)|new (?:opening|vacanc\w+|role)", re.I)),
 ]
 
 _DATE = (r"(?:\d{1,2}(?:st|nd|rd|th)?[\s\-/.]*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|"
          r"nov|dec)[a-z]*[\s,\-/.]*(?:\d{2,4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|"
          r"nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s*\d{4})?|\d{1,2}[/-]\d{1,2}[/-]"
-         r"\d{2,4}|tomorrow|today)")
+         r"\d{2,4})")
 _WHEN = re.compile(r"[^.\n]{0,90}\b(?:on|by|before|till|until|deadline|last date|scheduled|"
                    r"expires?|valid)\b[^.\n]{0,40}?" + _DATE + r"[^.\n]{0,50}", re.I)
 _ACTION_LINK = re.compile(
@@ -156,6 +159,41 @@ _SENDER_JUNK = re.compile(r"\b(?:careers?|recruit\w*|talent|acquisition|team|hr|
                           r"notifications?|hiring|people|via \w+|alerts?|the)\b", re.I)
 _PERSONAL_SKIP = re.compile(r"no-?reply|do-?not-?reply|notification|alert|news|digest|"
                             r"mailer|info@|updates?@|support@|hello@", re.I)
+
+
+# paid courses, training institutes and "get placed" offers dressed up as jobs
+_PROMO = re.compile(
+    r"\b(?:course|enrol+|enrol+ment|upskill\w*|bootcamp|webinar|masterclass|certification "
+    r"program|placement (?:guarantee|assistance)|pay after placement|scholarship test|"
+    r"skill cent(?:re|er)|batch starts|seats? (?:left|filling)|limited seats|early bird|"
+    r"discount|coupon|free trial|premium|subscribe|upgrade (?:to|your)|resume (?:writing|"
+    r"service)|career counsel\w*|job guarantee)\b", re.I)
+# words that only appear when the mail is about something YOU did (applied, test, interview)
+_PERSONAL_ACTION = re.compile(
+    r"your (?:application|candidature|interview|test|assessment|profile has been|resume has "
+    r"been)|you (?:have )?applied|you(?:'ve| have) been (?:shortlisted|selected)|application "
+    r"(?:id|no|number|reference)|we (?:have )?reviewed your|thank you for applying|"
+    r"(?:dear|hi|hello) [a-z]+,? (?:we are pleased|congratulations)", re.I)
+_SECRET = re.compile(
+    r"(?i)\b(password|passcode|pass\s?word|pwd|otp|one[- ]time password|verification code|"
+    r"login code|security code|pin|secret|access code)\b(\s*(?:is|:|=|-)?\s*)\S+")
+_IDS = [
+    (re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b"), "[number]"),           # Aadhaar-like
+    (re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b"), "[PAN]"),
+]
+
+
+def redact(text: str) -> str:
+    """Hide passwords, OTPs, codes, Aadhaar and PAN (kept out of the page and the AI)."""
+    out = _SECRET.sub(lambda m: f"{m.group(1)}{m.group(2) or ': '}[hidden]", text or "")
+    for rx, sub in _IDS:
+        out = rx.sub(sub, out)
+    return out
+
+
+def is_bulk(headers_text: str) -> bool:
+    h = headers_text.lower()
+    return "list-unsubscribe" in h or "precedence: bulk" in h or "precedence: list" in h
 
 
 # ----------------------------------------------------------------- classification
@@ -178,6 +216,7 @@ class Found:
     jobs: list[dict[str, str]] = field(default_factory=list)
     reason: str = ""
     account: str = ""
+    excerpt: str = ""
 
     @property
     def important(self) -> bool:
@@ -245,6 +284,16 @@ def classify(subject: str, sender: str, body: str, headers_text: str = "") -> tu
             hits.pop("recruiter")  # marketing mail saying "exciting opportunity"
     if "rejected" in hits and "offer" in hits:
         hits.pop("offer")  # "unable to offer you"
+    personal = bool(_PERSONAL_ACTION.search(text[:8000]))
+    promo = len(_PROMO.findall(text[:8000]))
+    if promo >= 2 and not personal and not govt_sender:
+        return "promo", _PROMO.search(text).group(0)
+    if is_bulk(headers_text) and not personal and not govt_sender:
+        # mass mail that says "interview" / "offer" is an advert, not news about you
+        for cat in ("offer", "interview", "assessment", "rejected", "update"):
+            hits.pop(cat, None)
+        if not hits:
+            return ("openings", "mass mail about jobs") if job_words >= 3 else None
     if "rejected" in hits:
         return "rejected", hits["rejected"]
     for cat in CATEGORIES:
@@ -376,13 +425,14 @@ def read_message(msg: Message, fallback_id: str = "") -> Found | None:
         score += 2  # something with a date to act on
     return Found(
         msgid=msgid, received=received.isoformat(timespec="seconds"), sender=sender[:200],
-        sender_email=parseaddr(sender)[1].lower(), subject=subject[:250], category=cat,
+        sender_email=parseaddr(sender)[1].lower(), subject=redact(subject)[:250], category=cat,
         label=label, score=score,
         company="" if cat == "openings" and site else company_of(subject, sender),
-        summary=summary_of(body, reason) if cat != "openings" else
+        summary=redact(summary_of(body, reason)) if cat != "openings" else
         (f"{len(jobs)} jobs in this alert" if jobs else summary_of(body, "")),
         when=when, links=action_links(html_text, plain) if cat != "openings" else [],
-        jobs=jobs, reason=reason[:120])
+        jobs=jobs, reason=reason[:120],
+        excerpt=redact(re.sub(r"\s+", " ", body))[:2000] if cat != "openings" or not jobs else "")
 
 
 # ----------------------------------------------------------------- storage
@@ -414,11 +464,20 @@ def connect(path: Path) -> sqlite3.Connection:
     con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
-    cols = {r[1] for r in con.execute("PRAGMA table_info(emails)")}
-    if "account" not in cols:  # inbox.db from v6.22
-        con.execute("ALTER TABLE emails ADD COLUMN account TEXT DEFAULT ''")
-        con.commit()
+    migrate(con)
     return con
+
+
+def migrate(con: sqlite3.Connection) -> None:
+    """Add columns that newer versions use to an older inbox.db."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(emails)")}
+    for name, typ in (("account", "TEXT DEFAULT ''"), ("ai_checked", "TEXT"),  # older inbox.db
+                      ("ai_summary", "TEXT"), ("ai_action", "TEXT"), ("ai_deadline", "TEXT"),
+                      ("ai_real", "INTEGER"), ("urgent", "INTEGER DEFAULT 0"),
+                      ("rule_category", "TEXT"), ("body_excerpt", "TEXT")):
+        if name not in cols:
+            con.execute(f"ALTER TABLE emails ADD COLUMN {name} {typ}")
+    con.commit()
 
 
 def known_ids(con: sqlite3.Connection) -> set[str]:
@@ -442,11 +501,12 @@ def save(con: sqlite3.Connection, items: list[Found], apps: list[dict[str, Any]]
         con.execute(
             "INSERT INTO emails (msgid, received, sender, sender_email, subject, category, score,"
             " company, summary, when_text, reason, links, jobs, app_id, app_status, app_title,"
-            " first_seen, account) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " first_seen, account, body_excerpt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (f.msgid, f.received, f.sender, f.sender_email, f.subject, f.category, f.score,
              (match or {}).get("company") or f.company, f.summary, f.when, f.reason,
              json.dumps(f.links), json.dumps(f.jobs), (match or {}).get("id"),
-             (match or {}).get("status"), (match or {}).get("title"), now, f.account))
+             (match or {}).get("status"), (match or {}).get("title"), now, f.account,
+             f.excerpt))
         new += 1
     con.commit()
     return new
@@ -464,11 +524,16 @@ def gmail_link(msgid: str, sender_email: str = "", account: str = "") -> str:
 
 def row_out(r: sqlite3.Row) -> dict[str, Any]:
     d = dict(r)
+    d["summary"] = redact(d.get("summary") or "")
+    d["subject"] = redact(d.get("subject") or "")
     d["links"] = json.loads(d.get("links") or "[]")
     d["jobs"] = json.loads(d.get("jobs") or "[]")
     d["label"] = CATEGORIES.get(d["category"], (d["category"], 0))[0]
     d["important"] = d["score"] >= IMPORTANT
     d["open_url"] = gmail_link(d["msgid"], d.get("sender_email") or "", d.get("account") or "")
+    d["ai"] = bool(d.get("ai_checked"))
+    d["urgent"] = bool(d.get("urgent"))
+    d.pop("body_excerpt", None)
     d["suggest_status"] = (APP_STATUS.get(d["category"]) if d.get("app_id") and
                            APP_STATUS.get(d["category"]) != d.get("app_status") else None)
     return d
@@ -488,6 +553,10 @@ def listing(con: sqlite3.Connection, view: str = "important", days: int = 30,
         sql += " AND category IN ('offer','interview','assessment','update','rejected')"
     elif view == "openings":
         sql += " AND category IN ('openings','drive','recruiter')"
+    elif view == "ads":
+        sql += " AND category IN ('promo','not_job')"
+    elif view == "all":
+        sql += " AND category NOT IN ('promo','not_job')"
     elif view == "govt":
         sql += " AND category = 'govt'"
     elif view == "done":
@@ -495,7 +564,8 @@ def listing(con: sqlite3.Connection, view: str = "important", days: int = 30,
     if q:
         sql += " AND (subject LIKE ? OR company LIKE ? OR sender LIKE ? OR summary LIKE ?)"
         args += [f"%{q}%"] * 4
-    sql += " ORDER BY received DESC LIMIT 400"
+    sql += (" ORDER BY COALESCE(urgent, 0) DESC, received DESC LIMIT 400" if view == "important"
+            else " ORDER BY received DESC LIMIT 400")
     return [row_out(r) for r in con.execute(sql, args)]
 
 
@@ -507,6 +577,9 @@ def counts(con: sqlite3.Connection, days: int = 30) -> dict[str, Any]:
                          "seen = 0 AND done = 0", (since, IMPORTANT)).fetchone()[0]
     important = con.execute("SELECT COUNT(*) FROM emails WHERE received >= ? AND score >= ? AND "
                             "done = 0", (since, IMPORTANT)).fetchone()[0]
+    urgent = con.execute("SELECT COUNT(*) FROM emails WHERE received >= ? AND urgent = 1 AND "
+                         "done = 0", (since,)).fetchone()[0]
+    by_cat["urgent"] = urgent
     last = con.execute("SELECT * FROM scans ORDER BY at DESC LIMIT 1").fetchone()
     per = {r["account"]: dict(r) for r in con.execute("SELECT * FROM account_scans")}
     return {"by_category": by_cat, "important": important, "unseen_important": unseen,
@@ -632,7 +705,8 @@ def scan(days: int = 3, limit: int = 600, skip: set[str] | None = None,
     return found, read, None
 
 
-def run(db: Path, apps_db: Path | None = None, days: int | None = None) -> dict[str, Any]:
+def run(db: Path, apps_db: Path | None = None, days: int | None = None,
+        use_ai: bool = True) -> dict[str, Any]:
     """Scan every mailbox. A new mailbox (never scanned) looks back 3 weeks, others 3 days."""
     con = connect(db)
     apps: list[dict[str, Any]] = []
@@ -666,16 +740,36 @@ def run(db: Path, apps_db: Path | None = None, days: int | None = None) -> dict[
                         "error) VALUES (?,?,?,?,?,?)",
                         (acc.user.lower(), datetime.now(UTC).isoformat(timespec="seconds"),
                          int(error is None), read, len(found), error))
+    ai_out: dict[str, Any] = {"checked": 0, "calls": 0, "error": None}
+    if use_ai:
+        from radar import inbox_ai
+
+        try:
+            ai_out = inbox_ai.check(con)
+        except Exception as exc:  # noqa: BLE001 - the AI is a helper; rules still stand
+            ai_out = {"checked": 0, "calls": 0, "error": f"AI check failed: {exc}"[:200]}
     error = " | ".join(errors) or None
     con.execute("INSERT INTO scans (at, ok, read, found, new, error) VALUES (?,?,?,?,?,?)",
                 (datetime.now(UTC).isoformat(timespec="seconds"), int(error is None),
                  total_read, len(all_found), new, error))
     con.commit()
-    con.close()
-    # only fresh mail pops up as a notification (a new mailbox looks back 3 weeks)
+    # only fresh mail pops up as a notification (a new mailbox looks back 3 weeks), and only
+    # what is still important after the AI's second look
     recent = (datetime.now(UTC) - timedelta(hours=48)).isoformat(timespec="seconds")
-    important_new = [f for f in all_found if f.important and f.received >= recent]
-    return {"read": total_read, "found": len(all_found), "new": new, "error": error,
+    ids = [f.msgid for f in all_found if f.received >= recent]
+    rows = {r["msgid"]: r for r in con.execute(
+        f"SELECT msgid, category, score, urgent, ai_summary FROM emails WHERE msgid IN "
+        f"({','.join('?' * len(ids))})", ids)} if ids else {}
+    con.close()
+    important_new = []
+    for f in all_found:
+        r = rows.get(f.msgid)
+        if r and r["score"] >= IMPORTANT:
+            f.category, f.score = r["category"], r["score"]
+            f.label = ("URGENT: " if r["urgent"] else "") + CATEGORIES[r["category"]][0]
+            f.summary = r["ai_summary"] or f.summary
+            important_new.append(f)
+    return {"ai": ai_out, "read": total_read, "found": len(all_found), "new": new, "error": error,
             "days": max(used_days), "accounts": [a.user for a in accs if a.user],
             "important_new": [asdict(f) | {"important": True} for f in important_new][:10]}
 
@@ -687,13 +781,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--days", type=int)
     ap.add_argument("--root", type=Path, default=Path.cwd())
     ap.add_argument("--home", type=Path)
+    ap.add_argument("--no-ai", action="store_true")
     a = ap.parse_args(argv)
     from radar import envfile
 
     envfile.load(a.root, data_home=a.home or a.db.parent)
-    out = run(a.db, a.apps, a.days)
+    out = run(a.db, a.apps, a.days, use_ai=not a.no_ai)
     print(f"Read {out['read']} emails in {len(out['accounts'])} mailbox(es): {out['found']} "
           f"about jobs, {out['new']} new, {len(out['important_new'])} important new")
+    if out["ai"]["checked"] or out["ai"]["error"]:
+        print(f"AI checked {out['ai']['checked']} emails" +
+              (f" ({out['ai']['error']})" if out["ai"]["error"] else ""))
     for f in out["important_new"]:
         print(f"IMPORTANT|{f['label']}|{f['company']}|{f['account']}|{f['subject']}")
     if out["error"]:
