@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Radar: a daily fresher-job pipeline, measured before it was built</title>
+<meta name="description" content="Job Radar reads the official public job-board APIs every morning, filters for fresher roles and measures how many real matches there are. A personal Python tool with a measured 12-day yield spike.">
+<meta name="theme-color" content="#060b10">
+<meta property="og:title" content="Job Radar: a daily fresher-job pipeline, measured before it was built">
+<meta property="og:description" content="Job Radar reads the official public job-board APIs every morning, filters for fresher roles and measures how many real matches there are. A personal Python tool with a measured 12-day yield spike.">
+<meta property="og:type" content="website">
+
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233ddc97'/%3E%3Ctext x='16' y='22.5' font-family='Arial' font-weight='700' font-size='18' text-anchor='middle' fill='%2304231a'%3EJ%3C/text%3E%3C/svg%3E">
+<style>
+:root{--acc-text:#3ddc97;--bg:#0a1016;--fg:#e8eef4;--mut:#8fa0b0;--card:#111a23;--line:#1f2e3c;--acc:#3ddc97;--acc-ink:#04231a;--acc-soft:#102a22;--hero-bg:#060b10;--hero-fg:#ffffff;--hero-mut:#9db0c0;--code-bg:#070d12;--code-fg:#cfe3ee;--sh:none;--display:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--body:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--body);-webkit-font-smoothing:antialiased}
+a{color:inherit}img{max-width:100%;display:block}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:3px;border-radius:6px}
+code{font:0.9em/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--acc-soft);padding:.12em .4em;border-radius:6px}
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:var(--hero-bg);color:var(--hero-fg);border-bottom:1px solid rgba(255,255,255,.08)}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:58px;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:18px;text-decoration:none;letter-spacing:-.01em}
+.brand i{width:28px;height:28px;border-radius:8px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center;font:700 15px/1 var(--body);font-style:normal}
+.top nav{display:flex;gap:4px;align-items:center}
+.top nav a{font-size:14px;text-decoration:none;color:var(--hero-mut);padding:8px 12px;border-radius:8px}
+.top nav a:hover{color:var(--hero-fg);background:rgba(255,255,255,.08)}
+.top nav a.cta{background:var(--acc);color:var(--acc-ink);font-weight:600;margin-left:6px}
+.top nav a.cta:hover{filter:brightness(1.06);background:var(--acc)}
+@media(max-width:680px){.top nav a:not(.cta){display:none}}
+/* hero */
+.hero{background:var(--hero-bg);color:var(--hero-fg);padding:68px 0 0;overflow:hidden;position:relative}
+.hero::after{content:"";position:absolute;inset:auto 0 0 0;height:1px;background:rgba(255,255,255,.08)}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.02em;color:var(--hero-mut);margin-bottom:18px}
+.eyebrow::before{content:"";width:26px;height:2px;background:var(--acc);border-radius:2px}
+.hero h1{font:800 clamp(36px,6.2vw,66px)/1.04 var(--display);letter-spacing:-.02em;word-spacing:.08em;margin:0 0 20px;max-width:880px;text-wrap:balance}
+.hero h1 em{font-style:normal;color:var(--acc)}
+.lede{font-size:clamp(17px,2.2vw,20px);color:var(--hero-mut);max-width:700px;margin:0 0 30px}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:46px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:12px;font-weight:600;font-size:15px;text-decoration:none;border:1px solid rgba(255,255,255,.25);color:var(--hero-fg);transition:transform .15s,filter .15s}
+.btn:hover{transform:translateY(-1px)}
+.btn.p{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.btn.p:hover{filter:brightness(1.06)}
+.stage{margin-top:6px;transform:translateY(1px)}
+.frame{background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 60px rgba(0,0,0,.28);overflow:hidden;max-width:980px;margin:0 auto}
+.frame .bar{display:flex;align-items:center;gap:7px;padding:11px 16px;background:var(--acc-soft);border-bottom:1px solid var(--line)}
+.frame .bar b{width:10px;height:10px;border-radius:50%;background:var(--line);display:block}
+.frame .bar span{margin-left:10px;font-size:12px;color:var(--mut);font-family:ui-monospace,Menlo,Consolas,monospace}
+.frame img,.frame svg{width:100%;height:auto;display:block}
+.frame.crop{max-height:520px}
+.frame.scroll{overflow-x:auto}.frame.scroll svg{min-width:640px}
+.frame.crop img{object-fit:cover;object-position:top}
+/* stats */
+.stats{background:var(--card);border-bottom:1px solid var(--line)}
+.stats .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 28px;padding-top:30px;padding-bottom:30px}
+.stats b{display:block;font:800 clamp(26px,4vw,38px)/1.1 var(--display);letter-spacing:-.02em;color:var(--fg)}
+.stats span{font-size:13.5px;color:var(--mut)}
+/* sections */
+section{padding:72px 0 8px}
+section:last-of-type{padding-bottom:72px}
+.kick{font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--acc-text,#3ddc97);margin:0 0 10px}
+h2{font:800 clamp(26px,4vw,38px)/1.12 var(--display);letter-spacing:-.012em;word-spacing:.07em;margin:0 0 12px;text-wrap:balance}
+.intro{color:var(--mut);max-width:680px;margin:0 0 34px;font-size:17px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 22px 20px;box-shadow:var(--sh)}
+.card h3{font:700 17px/1.3 var(--display);margin:0 0 6px;letter-spacing:-.005em}
+.card p{margin:0;color:var(--mut);font-size:15px}
+.card .ic{width:36px;height:36px;border-radius:10px;background:var(--acc-soft);color:var(--acc-text,#3ddc97);display:grid;place-items:center;margin-bottom:14px;font:700 15px/1 var(--body)}
+.steps{counter-reset:s;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}
+.steps li{list-style:none;counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;position:relative}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:14px;margin-bottom:12px}
+.steps h3{font:700 16px/1.3 var(--display);margin:0 0 4px}.steps p{margin:0;color:var(--mut);font-size:14.5px}
+ul.steps{padding:0;margin:0}
+.gallery{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.gallery figure{margin:0}.gallery .wide{grid-column:1/-1}
+.gallery .shot{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card);box-shadow:var(--sh)}
+.gallery img{width:100%;height:auto}
+.gallery figcaption{font-size:14px;color:var(--mut);margin-top:10px}
+.gallery .tall img{max-height:620px;object-fit:cover;object-position:top}
+@media(max-width:700px){.gallery{grid-template-columns:minmax(0,1fr)}}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chips span{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:14px}
+.chips span b{font-weight:600}.chips span small{color:var(--mut);font-size:12.5px;margin-left:6px}
+pre{background:var(--code-bg);color:var(--code-fg);border-radius:14px;padding:20px 22px;overflow:auto;font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0;border:1px solid rgba(255,255,255,.06)}
+pre code{background:none;padding:0;font:inherit;color:inherit;border-radius:0}
+pre .c{opacity:.55}
+.two{display:grid;gap:28px;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);align-items:start}
+.two>div{min-width:0}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.limits{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:14px;padding:6px 24px}
+.limits li{margin:14px 0;color:var(--mut);font-size:15px}.limits li b{color:var(--fg)}
+.limits ul{margin:0;padding-left:18px}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:var(--sh)}
+.diagram{overflow-x:auto}
+.diagram svg{width:100%;min-width:720px;height:auto;display:block}
+.cta-band{margin-top:72px;background:var(--hero-bg);color:var(--hero-fg);padding:56px 0}
+.cta-band .wrap{display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+.cta-band code{background:rgba(255,255,255,.14);color:inherit}
+.cta-band h2{margin:0 0 6px;font-size:clamp(24px,3.4vw,32px)}.cta-band p{margin:0;color:var(--hero-mut)}
+.cta-band .btns{margin:0}
+footer{padding:26px 0 40px;color:var(--mut);font-size:14px;border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:space-between}
+footer span:last-child{display:flex;flex-wrap:wrap;gap:6px 20px}
+footer a{color:var(--mut)}footer a:hover{color:var(--fg)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.dg .b{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.dg .a{fill:var(--acc-soft);stroke:var(--acc);stroke-width:1.5}
+.dg .s{fill:var(--acc);stroke:none}
+.dg .t{fill:var(--fg);font:700 15px var(--body)}.dg .m{fill:var(--mut);font:13px var(--body)}
+.dg .si{fill:var(--acc-ink);font:700 15px var(--body)}.dg .sm{fill:var(--acc-ink);opacity:.85;font:13px var(--body)}
+.dg .l{stroke:var(--mut);stroke-width:1.6;fill:none;opacity:.75}.dg .h{fill:var(--mut);opacity:.75}
+.dg .lab{fill:var(--mut);font:12px var(--body);text-anchor:middle}
+
+.ch .lbl{fill:var(--fg);font:600 14px var(--body)}
+.ch .trk{fill:var(--acc-soft)}
+.ch .bar{fill:var(--acc)}.ch .bar.last{fill:#ffd166}
+.ch .zero{fill:var(--mut);opacity:.6}
+.ch .val{fill:var(--fg);font:700 15px var(--body)}.ch .val.sm{font-size:13px}
+.ch .note,.ch .tick{fill:var(--mut);font:12.5px var(--body)}
+.ch .grid{stroke:var(--line);stroke-width:1}
+.ch .thr{stroke:#ffd166;stroke-width:1.5;stroke-dasharray:6 5}.ch .thrl{fill:#ffd166;font:600 12.5px var(--body)}
+.frame .ch{padding:22px 24px 30px;background:var(--card)}
+.tbl{width:100%;border-collapse:collapse;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.tbl th,.tbl td{padding:11px 14px;text-align:right;border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{color:var(--mut);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
+.tbl tr:last-child td{border-bottom:0}.tbl tr.tot td{font-weight:700}
+.tblwrap{overflow-x:auto}
+
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a class="brand" href="#top"><i aria-hidden="true">J</i>Job Radar</a><nav aria-label="Page"><a href="#how">How it works</a><a href="#results">Results</a><a href="#rules">Rules</a><a href="#run">Run it</a><a class="cta" href="https://github.com/Ravitejhegde/job-radar">View code</a></nav></div></header>
+<main id="top">
+<div class="hero"><div class="wrap">
+<div class="eyebrow">Python  ·  httpx  ·  pydantic  ·  GitHub Actions</div>
+<h1>Measure the funnel first. Then <em>build the tool</em>.</h1>
+<p class="lede">Job Radar pulls about 4,700 job postings every morning from the official public APIs of 30 company career boards, narrows them to fresher roles in the cities I picked, and tells me how many real matches survive. I measured that first, before building the rest.</p>
+<div class="btns"><a class="btn p" href="#results">See what the numbers said</a><a class="btn" href="https://github.com/Ravitejhegde/job-radar">Browse the code</a></div>
+<div class="stage"><div class="frame scroll"><div class="bar"><b></b><b></b><b></b><span>yield spike / run of 2026-12-23</span></div><svg class="ch" viewBox="0 0 760 292" role="img" aria-label="Funnel for the run on 2026-12-23: Postings downloaded 4679, In a wanted city or remote India 838, Role or skills match 99, Not a senior title 13, Says fresher, intern or graduate 1, New, not seen on earlier runs 0" xmlns="http://www.w3.org/2000/svg"><text class="lbl" x="0" y="36">Postings downloaded</text><rect class="trk" x="250" y="18" width="440" height="26" rx="6"/><rect class="bar" x="250" y="18" width="440.0" height="26" rx="6"/><text class="val" x="700.0" y="37">4,679</text><text class="lbl" x="0" y="80">In a wanted city or remote India</text><rect class="trk" x="250" y="62" width="440" height="26" rx="6"/><rect class="bar" x="250" y="62" width="350.5" height="26" rx="6"/><text class="val" x="610.5" y="81">838</text><text class="lbl" x="0" y="124">Role or skills match</text><rect class="trk" x="250" y="106" width="440" height="26" rx="6"/><rect class="bar" x="250" y="106" width="239.8" height="26" rx="6"/><text class="val" x="499.8" y="125">99</text><text class="lbl" x="0" y="168">Not a senior title</text><rect class="trk" x="250" y="150" width="440" height="26" rx="6"/><rect class="bar" x="250" y="150" width="137.4" height="26" rx="6"/><text class="val" x="397.4" y="169">13</text><text class="lbl" x="0" y="212">Says fresher, intern or graduate</text><rect class="trk" x="250" y="194" width="440" height="26" rx="6"/><rect class="bar" x="250" y="194" width="36.1" height="26" rx="6"/><text class="val" x="296.1" y="213">1</text><text class="lbl" x="0" y="256">New, not seen on earlier runs</text><rect class="trk" x="250" y="238" width="440" height="26" rx="6"/><text class="val" x="260.0" y="257">0</text><text class="note" x="250" y="288">Bar length is on a log scale. Run of 2026-12-23, all sources.</text></svg></div></div>
+</div></div>
+<div class="stats"><div class="wrap"><div><b>6</b><span>source adapters</span></div><div><b>30</b><span>company boards watched</span></div><div><b>4,679</b><span>postings read on the latest run</span></div><div><b>32</b><span>automated tests, no network</span></div></div></div>
+<section id="how"><div class="wrap"><p class="kick">The pipeline</p><h2>From thousands of postings to a short list</h2><p class="intro">Each source has its own small adapter with a pure <code>parse()</code> function, so every API&#x27;s quirks stay in one file and the rest of the code sees one <code>Job</code> model.</p><ul class="steps"><li><h3>Fetch</h3><p>Greenhouse, Lever, Ashby, SmartRecruiters, Workable and Adzuna, all official public APIs, fetched concurrently with retries.</p></li><li><h3>Normalise</h3><p>One <code>Job</code> model: cleaned description text, cities matched from raw locations, remote flag, source and job id.</p></li><li><h3>Prefilter</h3><p>Wanted city or remote India, role or skill match, no senior title, then a fresher signal in the title or the first 4,000 characters of the description.</p></li><li><h3>Dedupe  ·  next</h3><p>A SQLite store so a job is only ever new once (Phase 1a).</p></li><li><h3>Rank and email  ·  planned</h3><p>A scored apply queue emailed each morning. Not built yet.</p></li></ul></div></section><section id="results"><div class="wrap"><p class="kick">The measurement</p><h2>Twelve days of real data</h2><p class="intro">Before building the store, the ranking and the email, I ran only the fetch and the filter once a day and wrote the funnel to a log. My rule was simple: if new matches stay under about 10 a day, public company boards alone are not enough.</p><div class="diagram"><svg class="ch" viewBox="0 0 760 230" role="img" aria-label="New matching jobs per day from 2026-12-12 to 2026-12-23: 4, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0. The README's own bar is 10 a day." xmlns="http://www.w3.org/2000/svg"><line class="grid" x1="40" x2="750" y1="190.0" y2="190.0"/><text class="tick" x="32" y="194.0" text-anchor="end">0</text><line class="grid" x1="40" x2="750" y1="104.0" y2="104.0"/><text class="tick" x="32" y="108.0" text-anchor="end">5</text><line class="grid" x1="40" x2="750" y1="18.0" y2="18.0"/><text class="tick" x="32" y="22.0" text-anchor="end">10</text><line class="thr" x1="40" x2="750" y1="18" y2="18"/><text class="thrl" x="748" y="33" text-anchor="end">The bar I set: 10 new matches a day</text><rect class="bar" x="50.6" y="121.2" width="37.9" height="68.8" rx="4"/><text class="val sm" x="69.6" y="115.2" text-anchor="middle">4</text><text class="tick" x="69.6" y="210" text-anchor="middle">12</text><rect class="zero" x="109.8" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="128.8" y="210" text-anchor="middle">13</text><rect class="zero" x="169.0" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="187.9" y="210" text-anchor="middle">14</text><rect class="zero" x="228.2" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="247.1" y="210" text-anchor="middle">15</text><rect class="zero" x="287.3" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="306.2" y="210" text-anchor="middle">16</text><rect class="zero" x="346.5" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="365.4" y="210" text-anchor="middle">17</text><rect class="zero" x="405.6" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="424.6" y="210" text-anchor="middle">18</text><rect class="bar" x="464.8" y="172.8" width="37.9" height="17.2" rx="4"/><text class="val sm" x="483.7" y="166.8" text-anchor="middle">1</text><text class="tick" x="483.7" y="210" text-anchor="middle">19</text><rect class="zero" x="524.0" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="542.9" y="210" text-anchor="middle">20</text><rect class="zero" x="583.1" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="602.1" y="210" text-anchor="middle">21</text><rect class="zero" x="642.3" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="661.2" y="210" text-anchor="middle">22</text><rect class="zero" x="701.5" y="188" width="37.9" height="2" rx="1"/><text class="tick" x="720.4" y="210" text-anchor="middle">23</text><text class="tick" x="40" y="227">December 2026</text></svg></div><div style="margin-top:22px"><div class="grid"><div class="card"><h3>What it showed</h3><p>New matching jobs per day: 4, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0. Never close to 10. The sharpest cuts are the role match (838 to 99 on the latest run) and the fresher signal (13 to 1).</p></div><div class="card"><h3>What that means</h3><p>By the bar I set, the job-alert e-mail parser (Phase 2) should move earlier in the plan, because public boards will not feed the queue on their own.</p></div><div class="card"><h3>What the data does not cover</h3><p>Adzuna reported a failure on every run, which is what the code reports when its two API keys are not set. These numbers are company boards only.</p></div></div></div></div></section><section id="table"><div class="wrap"><p class="kick">Latest run</p><h2>The funnel by source, 2026-12-23</h2><p class="intro">Every column is cumulative: each stage only counts jobs that passed the one before it.</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Source</th><th>Targets</th><th>fetched</th><th>location ok</th><th>role ok</th><th>not senior</th><th>fresher signal</th><th>new today</th></tr></thead><tbody><tr><td>Greenhouse</td><td>17</td><td>4,210</td><td>657</td><td>93</td><td>12</td><td>1</td><td>0</td></tr><tr><td>Lever</td><td>5</td><td>286</td><td>124</td><td>2</td><td>0</td><td>0</td><td>0</td></tr><tr><td>SmartRecruiters</td><td>6</td><td>167</td><td>52</td><td>3</td><td>1</td><td>0</td><td>0</td></tr><tr><td>Ashby</td><td>2</td><td>16</td><td>5</td><td>1</td><td>0</td><td>0</td><td>0</td></tr><tr><td>Adzuna</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr class="tot"><td>All sources</td><td>31</td><td>4,679</td><td>838</td><td>99</td><td>13</td><td>1</td><td>0</td></tr></tbody></table></div></div></section><section id="rules"><div class="wrap"><p class="kick">Ground rules</p><h2>What this tool will never do</h2><div class="grid"><div class="card"><h3>Official sources only</h3><p>Public job-board APIs and my own alert e-mails. No scraping of LinkedIn or Naukri pages.</p></div><div class="card"><h3>No logins, no auto-apply</h3><p>It never signs in to a job site and never submits an application. It only tells me what is worth my time.</p></div><div class="card"><h3>Zero budget</h3><p>Runs on free GitHub Actions minutes and free API tiers. No paid service and no LLM.</p></div></div></div></section><section id="eng"><div class="wrap"><p class="kick">Engineering</p><h2>Built to be boring and reliable</h2><div class="grid"><div class="card"><h3>Tests that never touch the network</h3><p>32 tests run against saved sample payloads in <code>tests/fixtures/</code>, so they are fast and cannot flake on someone else&#x27;s API.</p></div><div class="card"><h3>Lint, format and test on every push</h3><p>GitHub Actions runs <code>ruff check</code>, <code>ruff format --check</code> and <code>pytest</code> with a locked <code>uv</code> environment.</p></div><div class="card"><h3>A scheduled run that keeps its own history</h3><p>A workflow runs the spike at 06:47 IST every day and stores the log on a separate <code>spike-data</code> branch as a single force-pushed commit, so the main repo never grows.</p></div></div></div></section><section id="run"><div class="wrap"><p class="kick">Try it</p><h2>Run it yourself</h2><p class="intro">Python 3.12 and <code>uv</code>. The Adzuna keys are optional.</p><div class="two"><div><pre><code>git clone https://github.com/Ravitejhegde/job-radar.git
+cd job-radar
+uv sync
+cp config.example.yaml config.yaml
+uv run pytest -q
+uv run python -m radar --dry-run
+
+<span class="c"># the daily yield measurement</span>
+uv run python -m tools.spike</code></pre></div><div><div class="limits"><ul><li><b>Status.</b> Phase 0 and 0.5 are done: the <code>Job</code> model, config, all six source adapters, the prefilter and the yield spike.</li><li><b>Next.</b> The SQLite store (Phase 1a), then ranking and the morning e-mail.</li><li><b>Honest note.</b> It is a personal tool in progress, not a finished product.</li></ul></div></div></div></div></section>
+<div class="cta-band"><div class="wrap"><div><h2>A tool that tells me its own limits</h2><p>The README has the full status table, the config reference and the funnel definitions.</p></div><div class="btns"><a class="btn p" href="https://github.com/Ravitejhegde/job-radar">Open the repository</a></div></div></div>
+</main>
+<footer><div class="wrap"><span>Built by <a href="https://ravitejhegde.github.io/">Ravitej Hegde</a>.</span><span><a href="https://github.com/Ravitejhegde">GitHub</a><a href="https://ravitejhegde.github.io/">Portfolio</a><a href="https://www.linkedin.com/in/ravitej-hegde-b00562283/">LinkedIn</a></span></div></footer>
+</body>
+</html>
