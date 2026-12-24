@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Associate Software Engineer - Example Co Careers</title>
+<style>.cx-select__list{border:1px solid #999;position:absolute;background:#fff}.cx-select-pill-section--selected{background:#333;color:#fff}ul{list-style:none}</style></head><body>
+<!-- Oracle Recruiting (…oraclecloud.com/hcmUI/CandidateExperience): lists are a text box with a
+     grid of rows (role=gridcell, not option) that keep an answer only when a row is clicked;
+     choices are pill buttons, each inside its own <li>. -->
+<div class="apply-flow">
+ <div class="input-row"><label class="input-row__label" for="lastName-1">Last Name <span>*</span></label><input class="input-row__control" id="lastName-1" name="lastName" type="text" aria-required="true"></div>
+ <div class="input-row"><label class="input-row__label" for="firstName-2">First Name <span>*</span></label><input class="input-row__control" id="firstName-2" name="firstName" type="text"></div>
+ <div class="input-row"><label class="input-row__label" for="email-3">Email Address <span>*</span></label><input class="input-row__control" id="email-3" name="email" type="email"></div>
+ <div class="input-row"><label class="input-row__label" for="phone-4">Phone Number <span>*</span></label><input class="input-row__control" id="phone-4" name="phoneNumber" type="tel"></div>
+ <div class="input-row" data-list="India|Indonesia|United States"><label class="input-row__label" for="country-5">Country <span>*</span></label></div>
+ <div class="input-row" data-list="Andhra Pradesh|Karnataka|Kerala|Telangana"><label class="input-row__label" for="region2-6">State <span>*</span></label></div>
+ <div class="input-row" data-list="Bachelor's Degree|Master's Degree|High School Diploma or GED"><label class="input-row__label" for="degree-7">Highest level of education completed <span>*</span></label></div>
+ <div class="input-row" data-list="Indeed|LinkedIn|Referral"><label class="input-row__label" for="source-8">How did you hear about this job?</label></div>
+ <div class="input-row" id="reloc"><label class="input-row__label" id="q9">Are you willing to relocate? <span>*</span></label>
+  <ul class="cx-select-pills-container" aria-labelledby="q9"><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">Yes</span></button></li><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">No</span></button></li></ul></div>
+ <div class="input-row" id="visa"><label class="input-row__label" id="q10">Will you now or in the future require sponsorship for a work visa? <span>*</span></label>
+  <ul class="cx-select-pills-container" aria-labelledby="q10"><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">Yes</span></button></li><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">No</span></button></li></ul></div>
+ <div class="input-row" id="terms"><label class="input-row__label" id="q11">Do you agree to the terms and conditions?</label>
+  <ul class="cx-select-pills-container" aria-labelledby="q11"><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">Yes</span></button></li><li><button type="button" class="cx-select-pill-section" aria-pressed="false"><span class="cx-select-pill-name">No</span></button></li></ul></div>
+ <ul class="actions"><li><button type="button" class="nav" onclick="window.nav=true">No</button></li><li><button type="button" onclick="window.nav=true">Withdraw application</button></li></ul>
+ <button type="button" onclick="window.submitted=true">Submit</button>
+</div>
+<script>
+  window.kept = {}
+  document.querySelectorAll('[data-list]').forEach((row) => {
+    const id = row.querySelector('label').htmlFor
+    const inp = document.createElement('input')
+    Object.assign(inp, { id, className: 'cx-select-input input-row__control', type: 'text', autocomplete: 'off' })
+    for (const [k, v] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'grid', 'aria-expanded': 'false', 'aria-controls': id + '-listbox' })) inp.setAttribute(k, v)
+    row.append(inp)
+    let grid = null
+    const close = () => { grid?.remove(); grid = null; inp.setAttribute('aria-expanded', 'false') }
+    const open = () => {
+      grid?.remove()
+      grid = document.createElement('div'); grid.id = id + '-listbox'; grid.className = 'cx-select__list'; grid.setAttribute('role', 'grid')
+      const q = inp.value.toLowerCase()
+      for (const t of row.dataset.list.split('|').filter((x) => !q || x.toLowerCase().includes(q))) {
+        const r = document.createElement('div'); r.className = 'cx-select__list-item'; r.setAttribute('role', 'row')
+        r.innerHTML = '<div role="gridcell" class="cx-select__list-item--content"></div>'
+        r.firstChild.textContent = t
+        r.addEventListener('mousedown', (e) => e.preventDefault())
+        r.addEventListener('click', () => { inp.value = t; window.kept[id] = t; close() })
+        grid.append(r)
+      }
+      row.append(grid); inp.setAttribute('aria-expanded', 'true')
+    }
+    inp.addEventListener('click', () => setTimeout(open, 60))
+    inp.addEventListener('input', () => setTimeout(open, 60)) // the rows come a moment later
+    inp.addEventListener('blur', () => { close(); inp.value = window.kept[id] || '' }) // typed only: thrown away
+  })
+  document.querySelectorAll('.cx-select-pills-container').forEach((ul) => ul.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    ul.querySelectorAll('button').forEach((x) => { x.setAttribute('aria-pressed', String(x === b)); x.classList.toggle('cx-select-pill-section--selected', x === b) })
+  })))
+</script>
+</body></html>

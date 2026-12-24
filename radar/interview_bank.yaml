@@ -1,0 +1,210 @@
+# Interview practice, one block per skill: the question, then the points a good answer covers.
+# Skill names must be the ones radar/appclean.py uses. Add your own questions freely.
+skills:
+  python:
+    - ["List, tuple, set and dict: when do you use each?", "Ordered and changeable; ordered and fixed; unique items; key to value. Lookups in a set or dict are fast (average O(1)), in a list O(n)."]
+    - ["What does `is` check that `==` does not?", "`is` compares identity (the same object), `==` compares value. Use `is` for None."]
+    - ["What is a decorator? Write one that prints how long a function takes.", "A function that takes a function and returns a wrapped one. Use functools.wraps and *args, **kwargs."]
+    - ["What is a generator and why use yield?", "Gives values one at a time, keeps its place, so large data does not fill memory."]
+    - ["Why is a list as a default argument a trap?", "The default is made once and shared between calls. Use None and create the list inside."]
+    - ["What is the GIL?", "In standard CPython one thread runs Python code at a time. Threads help waiting work (network, files); use processes for heavy computing."]
+  java:
+    - ["Explain the four OOP ideas with one example each.", "Encapsulation (private fields, methods), inheritance (extends), polymorphism (override, overload), abstraction (interface, abstract class)."]
+    - ["`==` or `.equals()` for Strings?", "== compares references, equals compares text. Strings are immutable and literals share a pool."]
+    - ["How does HashMap work?", "hashCode picks a bucket, equals finds the key in it; long buckets become trees since Java 8; it resizes at load factor 0.75."]
+    - ["Checked and unchecked exceptions?", "Checked must be caught or declared (IOException). Unchecked extend RuntimeException (NullPointerException)."]
+    - ["Interface or abstract class?", "A class can implement many interfaces but extend one class; an abstract class can keep state and constructors."]
+    - ["ArrayList or LinkedList?", "ArrayList: fast index access. LinkedList: cheap add and remove at the ends. ArrayList is the usual choice."]
+  javascript:
+    - ["let, const and var?", "var is function scoped and hoisted as undefined; let and const are block scoped; const cannot be reassigned, but its object can change."]
+    - ["What is a closure? Give a use.", "A function that remembers variables of the place it was made: counters, private state, handlers."]
+    - ["What is the event loop? What prints first: a promise callback or setTimeout 0?", "Synchronous code, then microtasks (promises), then timers. The promise callback comes first."]
+    - ["`==` and `===`?", "== converts types first, === does not. Prefer ===."]
+    - ["map, filter and reduce?", "Transform each item, keep some items, combine into one value. None of them changes the original array."]
+  typescript:
+    - ["What does TypeScript add to JavaScript?", "Types checked before running, interfaces, generics, better editor help. Types are removed when it is compiled."]
+    - ["`any` or `unknown`?", "any switches checking off; unknown forces you to check the type before using the value."]
+    - ["interface or type?", "Both describe shapes. Interfaces can be extended and merged; type can also name unions."]
+  react:
+    - ["props or state?", "Props come from the parent and are read-only; state belongs to the component and changing it re-renders."]
+    - ["What does useEffect's dependency list do?", "Runs after render when a listed value changed; [] once after mounting; return a function to clean up."]
+    - ["Why does a list need a key?", "React matches items between renders. Use a stable id, not the index, when the list can change order."]
+    - ["What is the virtual DOM?", "A light copy of the page that React compares with the last one, so only the changed parts are updated."]
+    - ["How do you share state between far-apart components?", "Lift it up, use context, or a store such as Redux or Zustand."]
+  angular:
+    - ["Component, service and module?", "A component is a view with its logic, a service holds shared logic (injected), a module or standalone import groups them."]
+    - ["What is dependency injection?", "Angular creates the service and hands it to the constructor, so it is shared and easy to replace in tests."]
+    - ["Observable or Promise?", "An Observable can give many values, can be cancelled and starts on subscribe; a Promise gives one."]
+  node.js:
+    - ["How does Node serve many users with one thread?", "Non-blocking I/O and the event loop: waiting work goes to the system, callbacks run when it is ready."]
+    - ["What is middleware in Express?", "A function with (req, res, next) that runs before the handler: logging, sign-in, reading the body."]
+    - ["How do you handle errors in async code?", "try/catch around await, pass to next(err), one error handler at the end, never leave a rejected promise."]
+  express:
+    - ["What is middleware and why does order matter?", "Functions with (req, res, next) run in the order they are added; the body parser must come before the route that reads req.body."]
+    - ["How do you structure a larger Express app?", "Routers per feature, controllers, services for logic, a central error handler."]
+  django:
+    - ["What happens to a request in Django?", "URL conf picks a view; middleware runs around it; the view uses models and returns a template or JSON."]
+    - ["What is the N+1 query problem in the ORM?", "One query for the list, then one per row. Fix with select_related (foreign key) or prefetch_related (many)."]
+    - ["What are migrations?", "Versioned steps that change the database to match the models: makemigrations, then migrate."]
+  flask:
+    - ["Flask or Django?", "Flask is small and you choose the parts; Django brings ORM, admin and sign-in."]
+    - ["How do you organise a bigger Flask app?", "Blueprints, an app factory, config per environment."]
+  fastapi:
+    - ["Why FastAPI?", "Type hints check input with Pydantic, automatic API docs, async support."]
+    - ["When is `async def` wrong for a route?", "When it calls blocking code: use a normal def (runs in a thread) or an async library."]
+  spring boot:
+    - ["What does Spring Boot add to Spring?", "Auto-configuration, starter dependencies, a built-in server: a running app with little setup."]
+    - ["@Component, @Service, @Repository, @RestController?", "All are beans; the names show the layer. RestController returns data, Repository translates database errors."]
+    - ["What is dependency injection and why the constructor way?", "Spring gives the object what it needs; with a constructor the fields can be final and testing is easy."]
+  spring:
+    - ["What is inversion of control?", "The container creates objects and connects them, not your code."]
+    - ["Bean scopes?", "singleton (default), prototype, and for web: request and session."]
+  sql:
+    - ["Second highest salary?", "SELECT MAX(salary) FROM emp WHERE salary < (SELECT MAX(salary) FROM emp); or DENSE_RANK()."]
+    - ["WHERE or HAVING?", "WHERE filters rows before grouping, HAVING filters groups after GROUP BY."]
+    - ["Explain the joins.", "INNER: matches only. LEFT: all of the left plus matches. RIGHT: the reverse. FULL: all of both."]
+    - ["Find duplicate emails.", "SELECT email, COUNT(*) FROM users GROUP BY email HAVING COUNT(*) > 1;"]
+    - ["What is an index and its cost?", "A sorted structure that makes reading faster; it slows writes and takes space."]
+    - ["DELETE, TRUNCATE and DROP?", "DELETE removes chosen rows; TRUNCATE empties the table; DROP removes the table itself."]
+  mysql:
+    - ["What is InnoDB?", "MySQL's default engine: transactions, row locks, foreign keys."]
+    - ["How do you find why a query is slow?", "EXPLAIN, look for full table scans, add the right index, select fewer columns."]
+    - ["CHAR or VARCHAR?", "CHAR has a fixed length, VARCHAR stores only what is used."]
+  postgresql:
+    - ["Why PostgreSQL?", "Strong standards support, JSONB, many index types, good with complex queries."]
+    - ["What is MVCC?", "Readers see a snapshot while writers make new versions, so they do not block each other; VACUUM cleans up."]
+  mongodb:
+    - ["When would you choose MongoDB over SQL?", "Data with a changing shape that is read as one document. SQL when relations and transactions matter most."]
+    - ["Embed or reference?", "Embed what is read together and stays small; reference what grows or is shared."]
+    - ["What is the aggregation pipeline?", "Stages such as $match, $group, $sort, $lookup, each working on the result of the last."]
+  dbms:
+    - ["What is normalisation? 1NF, 2NF, 3NF?", "Single values; no dependence on part of a key; no dependence through another non-key column. Less repeated data."]
+    - ["What is ACID?", "Atomic, consistent, isolated, durable: what a transaction promises. Example: a bank transfer."]
+    - ["Primary, unique and foreign key?", "Primary: one per table, unique, not null. Unique: no repeats. Foreign: points to a key in another table."]
+  oops:
+    - ["Explain the four OOP ideas with your own project's classes.", "Encapsulation, inheritance, polymorphism, abstraction. A real class from your project is the best example."]
+    - ["Overloading or overriding?", "Same name with other parameters in one class (compile time); same method again in the subclass (run time)."]
+    - ["Composition or inheritance?", "Has-a or is-a. Composition is easier to change."]
+  data structures:
+    - ["Array or linked list?", "Array: index access O(1), insert O(n). Linked list: insert at a known node O(1), search O(n)."]
+    - ["Stack and queue: a use for each?", "Last in first out: undo, brackets check. First in first out: print jobs, BFS."]
+    - ["Check if brackets are balanced.", "Push the opening ones on a stack, on a closing one pop and compare; empty at the end."]
+    - ["When does binary search work and how fast is it?", "On sorted data; O(log n). Watch the middle and the end condition."]
+    - ["Detect a loop in a linked list.", "Slow and fast pointers: if they meet there is a loop."]
+  rest api:
+    - ["GET, POST, PUT, PATCH, DELETE?", "Read, create, replace, change a part, remove. GET, PUT and DELETE can be repeated safely (idempotent)."]
+    - ["Status codes you use?", "200, 201 created, 400 bad input, 401 not signed in, 403 not allowed, 404, 409 conflict, 500."]
+    - ["How do you protect an API?", "HTTPS, tokens (JWT or session), check input, rate limits, least rights, no secrets in code."]
+  html:
+    - ["What are semantic tags and why use them?", "header, nav, main, article: meaning for screen readers and search engines."]
+    - ["localStorage, sessionStorage, cookies?", "Stays; until the tab closes; small and sent with each request."]
+  css:
+    - ["Explain the box model.", "Content, padding, border, margin; box-sizing: border-box counts padding and border in the width."]
+    - ["Flexbox or Grid?", "Flexbox for one direction, Grid for rows and columns together."]
+    - ["How does specificity work?", "Inline, then id, then class, then tag; on a tie the later rule wins."]
+  git:
+    - ["merge or rebase?", "Merge keeps history and adds a commit; rebase puts your commits on top for a straight line. Do not rebase shared branches."]
+    - ["How do you solve a conflict?", "Open the marked parts, choose the right code, test, add, commit."]
+    - ["reset or revert?", "Reset moves the branch back; revert adds a commit that undoes: safe on shared branches."]
+  docker:
+    - ["Image or container?", "An image is the packed recipe, a container is a running copy of it."]
+    - ["Container or virtual machine?", "Containers share the host's kernel: small and quick. A VM has its own operating system."]
+    - ["How do you make an image smaller?", "Slim base, multi-stage build, .dockerignore, fewer layers."]
+  linux:
+    - ["Commands to find what fills the disk, and a stuck process?", "df -h, du -sh *; ps aux, top, kill (kill -9 only as the last step)."]
+    - ["What does chmod 755 mean?", "Owner can read, write, run; group and others can read and run."]
+  aws:
+    - ["EC2, S3, RDS, Lambda?", "Virtual server, file storage, managed SQL database, code that runs on events without a server."]
+    - ["What is IAM?", "Who may do what. Give roles only the rights they need."]
+  machine learning:
+    - ["What is overfitting and how do you reduce it?", "Good on training data, poor on new data. More data, simpler model, regularisation, cross-validation, early stopping."]
+    - ["Precision or recall?", "Of those marked positive how many are right; of all positives how many were found. Recall matters most for disease tests, precision for spam."]
+    - ["Why split train, validation and test?", "Learn, tune, then judge once on data never used."]
+  pandas:
+    - ["loc or iloc?", "loc by label, iloc by position."]
+    - ["How do you handle missing values?", "isna to find, dropna or fillna to fix; say why you chose it."]
+    - ["merge or concat?", "merge joins on keys like SQL, concat stacks tables."]
+  excel:
+    - ["VLOOKUP or XLOOKUP?", "XLOOKUP looks both ways, exact match by default and does not break when columns move."]
+    - ["What do you use a pivot table for?", "Group and total data without formulas."]
+  power bi:
+    - ["Measure or calculated column?", "A measure is worked out for the current filters; a column is stored for every row."]
+    - ["What is a star schema?", "One fact table in the middle with dimension tables around it: simple and fast."]
+  selenium:
+    - ["Implicit or explicit wait?", "Implicit applies to every search; explicit waits for one condition on one element. Prefer explicit."]
+    - ["What is the Page Object Model?", "One class per page with its locators and actions, so a page change is fixed in one place."]
+  manual testing:
+    - ["Smoke, sanity and regression testing?", "Quick check that the build works; check of one changed area; check that old features still work."]
+    - ["Severity or priority? Give an example of high severity, low priority.", "Impact or urgency. A crash in a page nobody uses."]
+    - ["Write test cases for a login page.", "Right and wrong password, empty boxes, locked account, long input, SQL injection, forgot password, session after logout."]
+  networking:
+    - ["What happens when you type a URL?", "DNS, TCP, TLS, HTTP request, server answers, browser draws the page."]
+    - ["TCP or UDP?", "TCP is ordered and checked (web, mail); UDP is quick without checks (video, calls, DNS)."]
+  c:
+    - ["What is a pointer? What is a dangling pointer?", "A variable holding an address; a dangling one points to memory already freed."]
+    - ["malloc or calloc?", "calloc also sets the memory to zero and takes count and size."]
+  c++:
+    - ["What is a virtual function?", "Chosen at run time through the object, so a base pointer calls the derived version."]
+    - ["What are smart pointers?", "unique_ptr and shared_ptr free the memory by themselves."]
+  c#:
+    - ["struct or class?", "Value type or reference type."]
+    - ["What does async/await do?", "Frees the thread while waiting; the method continues when the work is done."]
+# Skills asked with the same questions as another one.
+same_as:
+  algorithms: data structures
+  sql server: sql
+  oracle: sql
+  sqlite: sql
+  sql queries: sql
+  html5: html
+  css3: css
+  unix: linux
+  bash: linux
+  shell scripting: linux
+  github: git
+  computer networks: networking
+  tcp/ip: networking
+  automation testing: selenium
+  playwright: selenium
+  api testing: rest api
+  postman: rest api
+  mern: react
+  mean: angular
+  next.js: react
+  redux: react
+  react native: react
+  spring mvc: spring
+  hibernate: spring boot
+  scikit-learn: machine learning
+  data analysis: pandas
+  numpy: pandas
+general:
+  - ["oops", "Every technical round asks OOP basics"]
+  - ["dbms", "Every technical round asks DBMS basics"]
+  - ["sql", "A query to write is common"]
+  - ["data structures", "Coding rounds use these"]
+# What a company said about its own selection, with the page and the day it was read.
+companies:
+  - match: '^(tcs|tata consultancy)'
+    source: https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring
+    checked: "2026-12-24"
+    note: From the last TCS hiring drive (2024 to 2026 batches). The next one may differ.
+    rounds:
+      - "Test at a TCS iON centre, 190 minutes. Foundation (75 min): numerical, verbal, reasoning. Advanced (115 min): quantitative and reasoning 25 min, coding 90 min."
+      - "The Advanced part is needed for Digital and Prime offers."
+      - "Your score decides the interview: Prime, Digital or Ninja. Be ready on the skill you chose when you registered."
+  - match: '^capgemini'
+    source: https://www.capgemini.com/in-en/careers/join-capgemini/recruitment-process/
+    checked: "2026-12-24"
+    note: Read through another site that quotes this page. Not every role has every step.
+    rounds:
+      - "Online aptitude test, coding or technical assessment."
+      - "Group discussion for some roles."
+      - "Technical interview, then HR interview."
+  - match: '^cognizant'
+    source: https://careers.cognizant.com/india-en/pathways-to-cognizant/genc-program/
+    checked: "2026-12-24"
+    note: Read through another site that quotes this page.
+    rounds:
+      - "One or more assessments, depending on the role (the 2026 batch had communication, aptitude and technical)."
+      - "If you clear them, a virtual or in-person meeting with the hiring team."

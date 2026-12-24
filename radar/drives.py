@@ -25,7 +25,7 @@ SOURCES = Path("drives.yaml")
 
 OPEN = re.compile(r"(registration|applications?|apply)\s*(is|are)?\s*(now\s*)?(open|live)|"
                   r"apply now|register now|register here|registrations? open", re.I)
-CLOSED = re.compile(r"(registrations?|applications?)\s*(is|are|has|have)?\s*(now\s*)?(been\s*)?"
+CLOSED = re.compile(r"(registrations?|applications?)\s*(status\s*:?\s*)?(is|are|has|have)?\s*(now\s*)?(been\s*)?"
                     r"closed|no (open|current) (drives?|openings)", re.I)
 DEADLINE = re.compile(r"last date|deadline|apply (by|before)|registration (ends|closes|"
                       r"closing)|closing date|register (by|before)|ends on", re.I)

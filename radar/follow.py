@@ -30,7 +30,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from radar.applylink import is_ats, is_generic
+from radar.applylink import is_generic
 from radar.experience import classify
 from radar.models import Job
 from radar.normalize import find_cities, is_remote, mentions_india
@@ -72,7 +72,9 @@ _FIELDS = {
 }
 _SAYS = re.compile(r"^(experience(?: required)?|eligible batch(?:es)?|batch(?:es)?|"
                    r"passing year|(?:educational |academic )?qualification|eligibility|"
-                   r"education|last date(?: to apply)?)\s*[:|–-]+\s*.{2,200}$", re.I)
+                   r"education|(?:application |registration )?(?:last date|deadline)(?: to \w+)?|"
+                   r"(?:walk-?in|interview|drive|test|exam|assessment)(?: dates?)?|venue)"
+                   r"\s*[:|–-]+\s*.{2,200}$", re.I)
 
 
 class _Doc(HTMLParser):
@@ -407,6 +409,20 @@ def boards_from(url: str, company: str) -> tuple[str, str, str] | None:
         if m := rx.match(url):
             return (ats, m.group(1), company)
     return None
+
+
+def announced(jobs: list[Job], home: Path) -> list[Any]:
+    """The hiring drives among the posts, with what their pages said (see radar/hiring.py).
+    `jobs` as the posts gave them, before enrich() put the company's text in."""
+    from radar import hiring
+
+    memory = Memory(home / "links.db")
+    out = []
+    for j in jobs:
+        hit = memory.get(j.apply_url or j.url)
+        f = hit[0] if hit else Found()
+        out.append(hiring.read_post(j, f.says, f.post_text, f.official, f.status == "closed"))
+    return [i for i in out if i]
 
 
 async def enrich(client: httpx.AsyncClient, results: list[SourceResult], home: Path,

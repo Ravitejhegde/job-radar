@@ -348,7 +348,7 @@ def reminders(today: date | None = None) -> list[dict[str, Any]]:
     sent = home_mod.meta(Paths.home).get("reminded", {})
     out = []
     for ev in calendar_events(today):
-        if ev["kind"] == "followup":
+        if ev["kind"] == "followup" or (ev["kind"] == "test" and ev["status"] != "registered"):
             continue
         left = (date.fromisoformat(ev["date"]) - today).days
         if left not in (3, 1, 0):
@@ -357,7 +357,8 @@ def reminders(today: date | None = None) -> list[dict[str, Any]]:
         if key in sent:
             continue
         when = "today" if left == 0 else f"in {left} day{'s' if left > 1 else ''}"
-        r = {"type": "reminder", "text": f"Last date {when}: {ev['title']}", "link": ev["link"]}
+        what = {"test": "Test", "walkin": "Walk-in"}.get(ev["kind"], "Last date")
+        r = {"type": "reminder", "text": f"{what} {when}: {ev['title']}", "link": ev["link"]}
         BUS.publish(r)
         sent[key] = today.isoformat()
         out.append(r)
@@ -1019,6 +1020,80 @@ def numbers() -> dict[str, Any]:
     entries = read_entries(Paths.status)
     w = week_stats(entries, date.today())
     return {"week": asdict(w), "weekly": weekly_counts(entries, date.today())}
+
+
+@app.get("/api/report")
+def reply_report() -> dict[str, Any]:
+    """Which sources, resumes and habits lead to tests and interviews."""
+    with _apps() as con:
+        return apps_mod.report(con)
+
+
+# ---------------------------------------------------------------- interview prep
+
+
+@app.get("/api/prep")
+def prep_list() -> dict[str, Any]:
+    """Applications to prepare for: a test or interview first, then the ones still waiting."""
+    from radar import prep
+
+    keys = ("id", "company", "title", "status", "label", "next_action", "next_action_note",
+            "applied_on")
+    with _apps() as con:
+        rows = [r for r in apps_mod.listing(con, status="open") if r["status"] != "saved"]
+        con.execute(prep._SCHEMA)
+        ticked = dict(con.execute("SELECT app_id, SUM(done) FROM prep GROUP BY app_id").fetchall())
+    rows.sort(key=lambda r: ({"interview": 0, "assessment": 1}.get(r["status"], 2),
+                             r["next_action"] or "9999"))
+    return {"rows": [{**{k: r[k] for k in keys}, "ticked": ticked.get(r["id"]) or 0}
+                     for r in rows[:150]]}
+
+
+@app.get("/api/prep/{app_id}")
+def prep_page(app_id: int) -> dict[str, Any]:
+    """Everything to get ready for one application (made here, nothing is sent anywhere)."""
+    from radar import inbox, prep
+
+    profile = load_profile(Paths.profile)
+    with _apps() as con:
+        try:
+            row = apps_mod.get(con, app_id)
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+        ticks = prep.saved(con, app_id)
+        answers = apps_mod.answers_for(con, app_id)
+    mails: list[dict[str, Any]] = []
+    if Paths.inbox_db.exists():
+        con2 = inbox.connect(Paths.inbox_db)
+        try:
+            mails = [inbox.row_out(r) for r in con2.execute(
+                "SELECT * FROM emails WHERE app_id = ? ORDER BY received DESC LIMIT 5", (app_id,))]
+        finally:
+            con2.close()
+    keep = ("label", "subject", "received", "when_text", "summary", "links", "open_url",
+            "ai_summary", "ai_action", "ai_deadline")
+    kit = kit_mod.values(kit_mod.load_kit(Paths.data), profile)
+    page = prep.build(row, profile, kit, ticks, [{k: m.get(k) for k in keep} for m in mails])
+    return {**page, "answers": answers}
+
+
+class PrepTick(BaseModel):
+    item: str  # a question's id, or "notes"
+    done: bool | None = None
+    note: str | None = None
+
+
+@app.post("/api/prep/{app_id}")
+def prep_save(app_id: int, body: PrepTick) -> dict[str, Any]:
+    from radar import prep
+
+    with _apps() as con:
+        try:
+            apps_mod.get(con, app_id)
+        except KeyError as exc:
+            raise HTTPException(404, "not found") from exc
+        prep.save(con, app_id, body.item, body.done, body.note)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- apply kit and resumes
@@ -2123,6 +2198,49 @@ def _drives() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (order.get(r["status"], 5), r["days_left"] or 999))
 
 
+def _announced() -> list[dict[str, Any]]:
+    """Mass hiring and walk-ins read from posts, with whether your degree and batch fit."""
+    from radar import hiring
+
+    p = load_profile(Paths.profile)
+    return hiring.view(Paths.home, p.eligibility.degree or p.career.degree if p else "",
+                       p.career.graduation_year if p else None)
+
+
+class HiringMark(BaseModel):
+    key: str
+    state: str = ""  # registered | hidden | "" (undo)
+
+
+@app.get("/api/hiring")
+def hiring_list() -> dict[str, Any]:
+    return {"rows": _announced()}
+
+
+@app.post("/api/hiring/mark")
+def hiring_mark(body: HiringMark) -> dict[str, Any]:
+    """You registered for a drive (it goes to Applications, with the test day as the next step),
+    or do not want to see it."""
+    from radar import hiring
+
+    it = hiring.load(Paths.home).get(body.key)
+    if it is None:
+        raise HTTPException(404, "This drive is not in the list any more.")
+    if body.state not in ("registered", "hidden", ""):
+        raise HTTPException(400, "state must be registered, hidden or empty")
+    hiring.set_mark(Paths.home, body.key, body.state)
+    if body.state == "registered":
+        row = set_status(StatusIn(url=it.link, company=it.company, title=it.name,
+                                  status="applied", note="Registered for this drive"))
+        if it.start:
+            with _apps() as con:
+                apps_mod.update(con, row["id"], {
+                    "next_action": it.start,
+                    "next_action_note": "Walk-in" if it.event == "walkin" else "Test day"})
+    BUS.publish({"type": "applications_changed"})
+    return {"ok": True}
+
+
 def calendar_events(today: date | None = None) -> list[dict[str, Any]]:
     today = today or date.today()
     lo, hi = today - timedelta(days=7), today + timedelta(days=90)
@@ -2136,6 +2254,16 @@ def calendar_events(today: date | None = None) -> list[dict[str, Any]]:
         if d["last_date"] and d["status"] != "closed":
             evs.append({"date": d["last_date"], "title": d["name"], "kind": "drive",
                         "link": d["url"], "key": f"d{d['url']}", "status": d["status"]})
+    for h in _announced():
+        if h["fit"] == "no":
+            continue
+        done = h["state"] == "registered"
+        base = {"title": h["name"], "link": h["link"], "status": h["state"] or "open"}
+        if h["last_date"] and not done:
+            evs.append({**base, "date": h["last_date"], "kind": "drive", "key": f"h{h['key']}"})
+        if h["event"]:
+            evs.append({**base, "date": h["start"], "kind": h["event"],
+                        "key": f"h{h['key']}|{h['event']}"})
     with _apps() as con:
         for a in apps_mod.listing(con, status="open"):
             if a["next_action"]:
@@ -2191,6 +2319,7 @@ def _pick(h: dict[str, Any], now: datetime) -> dict[str, Any]:
 @app.get("/api/picks")
 def picks() -> dict[str, Any]:
     out: dict[str, Any] = {"must": [], "drives": _drives(), "closing": [],
+                           "announced": _announced(),
                            "calendar": calendar_events(), "has_profile": Paths.profile.exists()}
     if Paths.profile.exists() and Paths.jobs_db.exists():
         d = private_defaults()

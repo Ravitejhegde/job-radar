@@ -955,9 +955,16 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
   const ANSWER_BTN = /^(yes|no|maybe|not sure|prefer not to say)$/i
   function answerGroup(b) {
     if (!ANSWER_BTN.test(textOf(b).trim()) || !shown(b)) return null
-    const grp = b.parentElement
+    let grp = b.parentElement
     if (!grp) return null
-    const btns = [...grp.children].filter((x) => x.matches('button, [role=button], [role=radio]') && shown(x))
+    const BTN = 'button, [role=button], [role=radio]'
+    let kids = [...grp.children]
+    // Oracle: a list with one button in each <li>
+    if (grp.tagName === 'LI' && kids.length === 1 && grp.parentElement) {
+      grp = grp.parentElement
+      kids = [...grp.children].map((li) => (li.children.length === 1 ? li.children[0] : li))
+    }
+    const btns = kids.filter((x) => x.matches(BTN) && shown(x))
     if (btns.length < 2 || btns.length > 4 || !btns.every((x) => ANSWER_BTN.test(textOf(x).trim()) && (x.type || '').toLowerCase() !== 'submit')) return null
     return { grp, btns }
   }
@@ -1136,7 +1143,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
   // Fill once, then the field is yours: a field you type in, clear or pick in is never filled
   // again (only "Overwrite" in the popup does that), and later runs leave the page alone while
   // you are using it, so a dropdown you opened stays open.
-  const OPEN_LIST = '[role=listbox] [role=option], .ng-dropdown-panel .ng-option, .select2-results__option, [class*="select__option"], [class*="menu"] [class*="-option"], mat-option, .mat-option'
+  const OPEN_LIST = '[role=listbox] [role=option], [role=grid][id*="listbox"] [role=gridcell], [class*="cx-select__list"] [role=gridcell], .ng-dropdown-panel .ng-option, .select2-results__option, [class*="select__option"], [class*="menu"] [class*="-option"], mat-option, .mat-option'
   const listOpen = () => [...document.querySelectorAll(OPEN_LIST)].some((o) => { const r = o.getBoundingClientRect(); return r.width > 0 && r.height > 0 })
   const touchKey = (el) => fieldId(el) || describe(el).q
   const mine = (el) => !!el && (el.dataset.jrMine === '1' || (window.__jrTouched && window.__jrTouched.has(touchKey(el))))
@@ -1259,7 +1266,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
       const t = e.composedPath?.()[0] || e.target
       const c = t.closest?.(CTRL_SEL) || (t.matches?.('input[placeholder]') && /search and select|^select|choose/i.test(t.placeholder || '') ? t : null)
       if (c) { lastCtrl = c.closest('[data-jr-entry-box]') ? null : c; return }
-      const opt = t.closest?.('[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"], .dropdown-item, mat-option, li[class*="option"]')
+      const opt = t.closest?.('[role=option], [role=grid][id*="listbox"] [role=gridcell], [class*="cx-select__list"] [role=gridcell], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"], .dropdown-item, mat-option, li[class*="option"]')
       if (!opt || !lastCtrl) return
       const ctrl = lastCtrl.closest('.ng-select, .select2-container, [class*="select__control"], .MuiAutocomplete-root') || lastCtrl
       const inp = ctrl.tagName === 'INPUT' ? ctrl : ctrl.querySelector('input:not([type=hidden])')
@@ -1493,6 +1500,10 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
     btnGroups.add(b.parentElement)
     if (!g) continue
     const { grp, btns } = g
+    if (grp !== b.parentElement) {
+      if (btnGroups.has(grp)) continue // the same list, reached from its next button
+      btnGroups.add(grp)
+    }
     if (btns.some(isPressed) || closestDeep(grp, '[data-jr-entry-box]') || (opts.auto && grp.dataset.jrSeen)) continue
     grp.dataset.jrSeen = '1'
     const q = btnQuestion(grp, btns)
@@ -1534,7 +1545,7 @@ font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;border:1px s
   // Workday): open, type the answer, click the best option. One at a time.
   const PLACEHOLDER = /^(search and select|select|select an option|select one|choose|choose an option|please select|--\s*select\s*--|search|type to search)\.*$/i
   const CONTROL = '.ng-select, .select2-container, .select2-selection, [class*="select__control"], [class*="Select-control"], .MuiAutocomplete-root, [data-automation-id="selectWidget"], [role=combobox], [aria-haspopup=listbox], [class*="dropdown"][class*="select"], [class*="searchable"], [class*="multiselect"]'
-  const OPTION = '[role=option], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"]:not([class*="options"]), .dropdown-item, mat-option, li[class*="option"], [class*="list-item"][class*="option"], .mat-option'
+  const OPTION = '[role=option], [role=grid][id*="listbox"] [role=gridcell], [class*="cx-select__list"] [role=gridcell], .ng-option, .select2-results__option, [class*="select__option"], [class*="-option"]:not([class*="options"]), .dropdown-item, mat-option, li[class*="option"], [class*="list-item"][class*="option"], .mat-option'
   const PICKED = '[data-automation-id="selectedItem"], [class*="multiValue"], [class*="multi-value"], .select2-selection__choice, .ng-value, [class*="chip"], [class*="pill"]'
   const filledText = (ctrl) => {
     const v = ctrl.querySelector?.('.ng-value, [class*="singleValue"], [class*="single-value"], .select2-selection__rendered, [class*="selected-value"], [class*="selectedValue"]')

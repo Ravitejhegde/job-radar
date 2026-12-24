@@ -16,6 +16,19 @@ LinkedIn or Naukri pages, no logins to job sites, no auto-submit. Budget is ₹0
 | 1b + 1d | Rule-based JD screening (degree, experience, batch, skills, scam words), ranking with company tiers, Excel apply queue | done |
 | 1c | HTML email + daily schedule | next |
 
+## New in v6.33
+
+- **Mass hiring from posts** (`radar/hiring.py`): every search reads the drives that channels
+  announce (TCS NQT, Infosys, Wipro Elite, Cognizant, Capgemini, walk-ins...) with last date, test
+  or walk-in days, and says if your degree and batch fit. See Top picks > Hiring drives and Last
+  dates; reminders come 3 days, 1 day and on the day. "I registered" adds it to Applications.
+- **Interview prep** (`radar/prep.py`, questions in `radar/interview_bank.yaml`): one page per
+  application with the emails about it, what the company says about its rounds, questions on the
+  skills the job asks for, your projects, and your own answers. Ticks and notes are kept.
+- **What gets replies** (Numbers): tests and interviews by source, resume, skill match and how fast
+  you applied. Groups under 10 finished applications are never compared.
+- Extension 1.12.0: Oracle career site forms. Reload it once in chrome://extensions.
+
 ## New in v6.32
 
 - **Posts are followed to the real job.** Telegram and blog posts mostly link to the channel's own

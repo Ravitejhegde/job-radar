@@ -31,7 +31,7 @@ from pathlib import Path
 SCHEMA = 1  # bump with a migration in MIGRATIONS when the data layout changes
 KEEP = 30
 FILES = ("status.csv", "my_profile.json", "apply_kit.json", "settings.json", "meta.json",
-         "drives.json")
+         "drives.json", "announced.json", "announced_marks.json")
 DBS = ("jobs.db", "govt.db", "apps.db", "inbox.db")
 
 

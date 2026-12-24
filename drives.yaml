@@ -7,7 +7,7 @@
   verified: false
 - name: TCS fresher hiring (NQT)
   company: TCS
-  url: https://tcs.com/careers/india/tcs-fresher-hiring-nqt-2025
+  url: https://www.tcs.com/careers/india/tcs-all-india-nqt-hiring
   verified: true
 - name: Wipro Elite National Talent Hunt
   company: Wipro
@@ -15,8 +15,8 @@
   verified: true
 - name: Cognizant GenC programme
   company: Cognizant
-  url: https://careers.cognizant.com/india-en/pathways-and-programs/genc-program/
-  verified: true
+  url: https://careers.cognizant.com/india-en/pathways-to-cognizant/genc-program/
+  verified: false
 - name: Infosys graduate hiring
   company: Infosys
   url: https://www.infosys.com/careers/graduates.html

@@ -338,6 +338,95 @@ def stats(con: sqlite3.Connection, today: date | None = None) -> dict[str, Any]:
             "this_week": sum(1 for r in sent if r["applied_on"] >= week)}
 
 
+WAIT_DAYS = 14  # with no reply by then, an application counts as "no reply"
+ENOUGH = 10  # fewer finished applications than this say nothing about a source or resume
+GOOD = ("assessment", "interview", "offer")
+
+
+def _groups(r: dict[str, Any]) -> dict[str, str]:
+    src = (r["source"] or "").split(",")[0].strip().lower()
+    names = {"blog": "Fresher blogs", "telegram": "Telegram posts", "livelist": "FreshersHunt list",
+             "gmail_alerts": "Alert emails", "amazon": "amazon.jobs", "jsearch": "JSearch"}
+    pct = r["match_pct"]
+    return {
+        "source": names.get(src) or (src[:1].upper() + src[1:] if src else "Not known"),
+        "resume": r["resume"] or "Not known",
+        "match": "Not known" if pct is None else "70% or more of the skills" if pct >= 70
+        else "40 to 69% of the skills" if pct >= 40 else "Under 40% of the skills",
+        "speed": _speed(r),
+    }
+
+
+def _speed(r: dict[str, Any]) -> str:
+    try:
+        d = (date.fromisoformat(r["applied_on"][:10]) - date.fromisoformat(r["posted"][:10])).days
+    except (ValueError, TypeError):
+        return "Not known"
+    return "Same or next day" if d <= 1 else "2 to 7 days later" if d <= 7 else "After a week"
+
+
+def _mid(kind: str, name: str) -> str:
+    """A group's name inside a sentence; sources and resumes keep their capitals."""
+    return name if kind in ("source", "resume") else name[:1].lower() + name[1:]
+
+
+def _differs(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Is a's rate really above b's, or could it be luck? (two proportions, about 90% sure)"""
+    n1, n2 = a["finished"], b["finished"]
+    if min(n1, n2) < ENOUGH:
+        return False
+    p = (a["good"] + b["good"]) / (n1 + n2)
+    se = (p * (1 - p) * (1 / n1 + 1 / n2)) ** 0.5
+    return se > 0 and (a["good"] / n1 - b["good"] / n2) / se >= 1.64
+
+
+def report(con: sqlite3.Connection, today: date | None = None) -> dict[str, Any]:
+    """What gets tests and interviews: by source, resume, skill match and how fast you applied.
+    An application still inside its first two weeks without a reply is "waiting", not a failure,
+    and is left out of the rates."""
+    today = today or date.today()
+    reached = {r[0] for r in con.execute(
+        f"SELECT DISTINCT app_id FROM events WHERE status IN ({', '.join('?' * len(GOOD))})", GOOD)}
+    tables: dict[str, dict[str, dict[str, Any]]] = {
+        k: {} for k in ("source", "resume", "match", "speed")}
+    total = {"sent": 0, "finished": 0, "good": 0, "waiting": 0}
+    for r in listing(con):
+        # withdrawn by you before any answer says nothing about the resume or the source
+        good = r["id"] in reached or r["status"] in GOOD
+        if not r["applied_on"] or (r["status"] in ("withdrawn", "not_interested", "saved") and not good):
+            continue
+        try:
+            age = (today - date.fromisoformat(r["applied_on"][:10])).days
+        except ValueError:
+            continue
+        done = good or r["status"] == "rejected" or age >= WAIT_DAYS
+        rows = [total] + [tables[k].setdefault(v, {"name": v, "sent": 0, "finished": 0, "good": 0,
+                                                   "waiting": 0}) for k, v in _groups(r).items()]
+        for g in rows:
+            g["sent"] += 1
+            g["finished"] += done
+            g["waiting"] += not done
+            g["good"] += good
+    out: dict[str, Any] = {"total": total, "wait_days": WAIT_DAYS, "enough": ENOUGH, "tables": {},
+                           "findings": []}
+    label = {"source": "Jobs from {}", "resume": "The resume {}", "match": "Jobs where you have {}",
+             "speed": "Applying {}"}
+    for k, groups in tables.items():
+        for g in groups.values():
+            g["rate"] = round(100 * g["good"] / g["finished"]) if g["finished"] else None
+            g["few"] = g["finished"] < ENOUGH
+        rows = sorted(groups.values(), key=lambda g: (g["few"], -(g["rate"] or 0), -g["sent"]))
+        out["tables"][k] = rows
+        known = [g for g in rows if g["name"] != "Not known" and not g["few"]]
+        if len(known) >= 2 and _differs(known[0], known[-1]):
+            a, b = known[0], known[-1]
+            out["findings"].append(
+                f"{label[k].format(_mid(k, a['name']))}: {a['rate']}% led to a test or interview, against "
+                f"{b['rate']}% for {_mid(k, b['name'])}.")
+    total["rate"] = round(100 * total["good"] / total["finished"]) if total["finished"] else None
+    return out
+
+
 def import_entries(con: sqlite3.Connection, entries: list[Entry]) -> int:
     """Bring status.csv history in (once). Returns how many applications were added."""
     added = 0

@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from radar import follow, quota
+from radar import follow, hiring, quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
@@ -120,6 +120,7 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 early.extend(await livelist.fetch_all(client, cfg.blogs.lists))
             except Exception as exc:  # noqa: BLE001
                 early.append(SourceResult(livelist.NAME, "all", error=f"unexpected {exc}"))
+        posts = [j for r in early for j in r.jobs]
         # Open each announced job once: the company's apply link, its own job text, still open?
         if cfg.blogs.follow_per_run > 0 and any(r.jobs for r in early):
             try:
@@ -128,6 +129,11 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 learn_boards(seen)
             except Exception as exc:  # noqa: BLE001 - the posts themselves are still useful
                 early.append(SourceResult("follow", "all", error=f"unexpected {exc}"))
+        try:  # mass hiring and walk-ins, with their last dates, for Top picks > Hiring drives
+            home_dir = found_boards_file().parent
+            hiring.update(home_dir, follow.announced(posts, home_dir))
+        except Exception as exc:  # noqa: BLE001 - never stop the job search for this
+            early.append(SourceResult("hiring", "all", error=f"unexpected {exc}"))
         with contextlib.suppress(Exception):
             workday.learn_from_links([j.apply_url or j.url for r in early for j in r.jobs])
         results = list(await asyncio.gather(*tasks)) + early

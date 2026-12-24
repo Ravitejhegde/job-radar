@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { BadgeCheck, Briefcase, CalendarCheck, Clock, Copy, Download, ExternalLink, FileText, IndianRupee, KanbanSquare, List, Mail, MapPin, MessageSquareReply, Pencil, Plus, Send, Sparkles, Trash2, Wand2 } from 'lucide-react'
+import { GraduationCap, BadgeCheck, Briefcase, CalendarCheck, Clock, Copy, Download, ExternalLink, FileText, IndianRupee, KanbanSquare, List, Mail, MapPin, MessageSquareReply, Pencil, Plus, Send, Sparkles, Trash2, Wand2 } from 'lucide-react'
 import './applications.css'
 import { del, get, patch, post } from './api.js'
 import { ApplyLink, Field, Kpi, useOnEvent, usePersist } from './ui.jsx'
@@ -144,6 +144,7 @@ function Detail({ id, statuses, onClose, onChanged }) {
           {a.status === 'saved'
             ? <ApplyLink url={a.url} jobId={a.job_id} appId={a.id} company={a.company} title={a.title} className="primary">Apply (autofill)</ApplyLink>
             : <a className="button primary" href={a.url} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open job{host && <span className="muted-on"> · {host}</span>}</a>}
+          {a.open && a.status !== 'saved' && <button onClick={() => { localStorage.setItem('jr.prep.id', String(a.id)); window.location.hash = '/prep' }}><GraduationCap size={14} /> Prepare</button>}
           {a.portal_url && <a className="button" href={a.portal_url} target="_blank" rel="noreferrer">Application status page</a>}
           {a.days !== null && a.applied_on && <span className="muted small">Applied {a.applied_on.slice(0, 10)} · {a.days === 0 ? 'today' : `${a.days} days ago`}</span>}
         </div>

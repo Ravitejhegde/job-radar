@@ -149,6 +149,23 @@ function MailBanner({ go }) {
   )
 }
 
+// Mass hiring whose last date (or walk-in) is within a week and that you have not acted on.
+function DriveBanner({ go }) {
+  const [rows, setRows] = useState([])
+  const load = () => get('/api/hiring').then((d) => setRows(d.rows)).catch(() => {})
+  useEffect(() => { load() }, [])
+  useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'applications_changed') load() }, [])
+  const soon = rows.filter((r) => r.fit !== 'no' && !r.state && r.days_left !== null && r.days_left <= 7)
+  if (!soon.length) return null
+  const open = () => { localStorage.setItem('jr.picks.tab', JSON.stringify('drives')); go('picks') }
+  return (
+    <div className="callout warn-callout">
+      <span><b>Hiring drives closing soon:</b> {soon.slice(0, 3).map((r) => `${r.name} (${r.days_left === 0 ? 'last day' : `${r.days_left} day${r.days_left > 1 ? 's' : ''} left`})`).join(', ')}{soon.length > 3 && ` and ${soon.length - 3} more`}</span>
+      <button onClick={open}>See drives</button>
+    </div>
+  )
+}
+
 export default function Today({ meta, go }) {
   const [hours, setHours] = usePersist('today.hours', 24)
   const [target, setTarget] = usePersist('today.target', 30)
@@ -213,6 +230,7 @@ export default function Today({ meta, go }) {
         <TaskButton name="private_fetch" label="Find new jobs now" onDone={reload} />
       </PageHeader>
       <MailBanner go={go} />
+      <DriveBanner go={go} />
       <div className="card today-head">
         <div className="today-progress">
           <Sunrise size={22} />

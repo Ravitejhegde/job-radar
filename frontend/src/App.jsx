@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  BarChart3, Briefcase, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Mail, Moon, Search,
+  BarChart3, Briefcase, GraduationCap, Cpu, Flame, ClipboardList, FileText, Landmark, LayoutDashboard, Mail, Moon, Search,
   Settings, Sun, Sunrise, UserRound,
 } from 'lucide-react'
 import { get, post } from './api.js'
@@ -17,6 +17,7 @@ import TopPicks from './TopPicks.jsx'
 import { NumbersTab } from './TrackTabs.jsx'
 import Applications from './Applications.jsx'
 import JobEmails from './JobEmails.jsx'
+import Prep from './Prep.jsx'
 import { PageHeader, timeAgo, useLiveEvents, usePersist } from './ui.jsx'
 
 const PAGES = [
@@ -28,6 +29,7 @@ const PAGES = [
   { id: 'govt', label: 'Government jobs', icon: Landmark, group: 'Find' },
   { id: 'mail', label: 'Job emails', icon: Mail, group: 'Apply' },
   { id: 'apps', label: 'Applications', icon: ClipboardList, group: 'Apply' },
+  { id: 'prep', label: 'Interview prep', icon: GraduationCap, group: 'Apply' },
   { id: 'applykit', label: 'Apply kit & resumes', icon: FileText, group: 'Apply' },
   { id: 'stats', label: 'Numbers', icon: BarChart3, group: 'Apply' },
   { id: 'profile', label: 'My profile', icon: UserRound, group: 'You' },
@@ -171,6 +173,7 @@ export default function App() {
           {page === 'govt' && <><PageHeader title="Government jobs" sub="Every notification you are eligible for" /><GovtTab goProfile={() => go('profile')} /></>}
           {page === 'mail' && <JobEmails />}
           {page === 'apps' && <><PageHeader title="Applications" sub="Every job you applied to, with its full history" /><Applications /></>}
+          {page === 'prep' && <Prep go={go} />}
           {page === 'applykit' && <><PageHeader title="Apply kit & resumes" sub="Answers the autofill extension uses" /><ApplyTab /></>}
           {page === 'stats' && <><PageHeader title="Numbers" /><NumbersTab /></>}
           {page === 'profile' && <><PageHeader title="My profile" sub="Used to rank jobs and check government eligibility" /><ProfileTab meta={meta} onSaved={refresh} /></>}

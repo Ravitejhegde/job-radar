@@ -18,6 +18,12 @@ Privacy: it talks only to your own app at http://127.0.0.1:8000. When a page fin
 asks your app whether you opened that page with Apply in the last 45 minutes; pages you did not
 open from Job Radar are never read or changed (unless you click the icon or press the keys).
 
+## New in 1.12.0 (Job Radar v6.33): Oracle career sites
+
+- Dropdowns whose rows are a grid (Oracle: country, state, degree) are now picked from the list,
+  and Yes / No buttons that sit in a list are pressed. Tested on a copy of the form, not yet on a
+  live Oracle site.
+
 ## New in 1.11.0 (Job Radar v6.31): fills every field, AI for the rest
 
 - **Opens hidden parts of the form.** Closed sections ("Additional questions", accordions,

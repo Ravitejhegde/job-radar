@@ -3,7 +3,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Flame, Megaphone
 import { get, post } from './api.js'
 import { ApplyLink, Badge, MatchBar, PageHeader, TaskButton, timeAgo, useOnEvent, usePersist } from './ui.jsx'
 
-const KIND = { govt: 'Government', drive: 'Hiring drive', followup: 'Follow up' }
+const KIND = { govt: 'Government', drive: 'Last date', test: 'Test', walkin: 'Walk-in', followup: 'Follow up' }
 
 function daysLeft(iso) {
   const t = new Date(); t.setHours(0, 0, 0, 0)
@@ -55,6 +55,50 @@ function MustApply({ rows, hasProfile, go, onMarked }) {
         </div>
       ))}
     </div>
+  )
+}
+
+const FIT = { yes: ['For you', 'good'], check: ['Check first', 'warn'], no: ['Not for you', 'neutral'] }
+const day = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+function Announced({ rows, onChanged }) {
+  const [showNo, setShowNo] = useState(false)
+  const [err, setErr] = useState('')
+  const mark = (key, state) => post('/api/hiring/mark', { key, state }).then(() => { setErr(''); onChanged() }).catch((e) => setErr(e.message))
+  const main = rows.filter((r) => r.fit !== 'no')
+  const other = rows.filter((r) => r.fit === 'no')
+  const row = (r) => (
+    <div key={r.key} className="card drive">
+      <div className="drive-body">
+        <div className="pick-title"><b>{r.name}</b><span className={'pill ' + FIT[r.fit][1]}>{FIT[r.fit][0]}</span>
+          {r.state === 'registered' && <span className="pill good">Registered</span>}</div>
+        <div className="sub">{r.why}</div>
+        <div className="muted small">{[r.role !== r.name && r.role, r.cities.map((c) => c[0].toUpperCase() + c.slice(1)).join(', '), r.posted && `posted ${timeAgo(r.posted)}`].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div className="drive-dates">
+        {r.last_date && r.state !== 'registered' && <LeftBadge iso={r.last_date} />}
+        {r.event && <span className="pill info">{r.event === 'test' ? 'Test' : 'Walk-in'} {day(r.start)}{r.end !== r.start && ` to ${day(r.end)}`}</span>}
+        {!r.last_date && !r.event && <span className="muted small">No date in the post</span>}
+      </div>
+      <div className="row">
+        <a className="button primary" href={r.link} target="_blank" rel="noreferrer">Open <ExternalLink size={14} /></a>
+        {r.state === 'registered'
+          ? <button className="ghost" onClick={() => mark(r.key, '')}>Undo</button>
+          : <><button onClick={() => mark(r.key, 'registered')} title="Adds it to Applications, with the test day as the next step">I registered</button>
+            <button className="ghost" onClick={() => mark(r.key, 'hidden')}>Hide</button></>}
+      </div>
+    </div>
+  )
+  return (
+    <>
+      <h3 className="section-title">Announced in posts</h3>
+      <p className="muted small">Read from fresher channels by every search. Dates come from the post, so check them on the company page before you rely on them.</p>
+      {err && <p className="error">{err}</p>}
+      {main.length ? main.map(row) : <div className="card empty"><p>No open drives in the posts read so far. The search runs every hour by itself.</p></div>}
+      {other.length > 0 && <button className="ghost" onClick={() => setShowNo(!showNo)}>{showNo ? 'Hide' : 'Show'} {other.length} for another batch or degree</button>}
+      {showNo && other.map(row)}
+      <h3 className="section-title">Official programme pages</h3>
+    </>
   )
 }
 
@@ -117,7 +161,7 @@ function Calendar({ events }) {
           </div>
         ))}
       </div>
-      <div className="cal-legend"><span className="cal-ev govt">Government</span><span className="cal-ev drive">Hiring drive</span><span className="cal-ev followup">Follow up</span></div>
+      <div className="cal-legend"><span className="cal-ev govt">Government</span><span className="cal-ev drive">Last date</span><span className="cal-ev test">Test</span><span className="cal-ev walkin">Walk-in</span><span className="cal-ev followup">Follow up</span></div>
     </div>
   )
 }
@@ -129,7 +173,7 @@ export default function TopPicks({ go }) {
   const load = () => get('/api/picks').then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [])
   useOnEvent((ev) => { if (ev.type === 'task_done') load() }, [])
-  const open = d ? d.drives.filter((x) => x.status === 'open').length : 0
+  const open = d ? d.drives.filter((x) => x.status === 'open').length + d.announced.filter((x) => x.fit !== 'no').length : 0
   return (
     <>
       <PageHeader title="Top picks" sub="The jobs you should apply to first, hiring drives and last dates">
@@ -153,7 +197,7 @@ export default function TopPicks({ go }) {
             <button className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}><CalendarDays size={15} /> Last dates ({d.calendar.length})</button>
           </div>
           {tab === 'must' && <MustApply rows={d.must} hasProfile={d.has_profile} go={go} onMarked={load} />}
-          {tab === 'drives' && <Drives rows={d.drives} />}
+          {tab === 'drives' && <><Announced rows={d.announced} onChanged={load} /><Drives rows={d.drives} /></>}
           {tab === 'calendar' && <Calendar events={d.calendar} />}
         </>
       )}

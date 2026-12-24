@@ -130,6 +130,15 @@ EXPECT = {
         "input[name=degree--1]": "Bachelor's Degree",
         "#start-year--1": "2020", "#end-year--1": "2023", "input[name=school--2]": "<missing>",
     },
+    "lab_oracle.html": {
+        "#lastName-1": "Kumar", "#firstName-2": "Ravi", "#email-3": "ravi.test@example.com",
+        "#phone-4": "9876543210",
+        "js:JSON.stringify(window.kept)": json.dumps({  # clicked in the list, not only typed
+            "country-5": "India", "region2-6": "Karnataka", "degree-7": "Master's Degree",
+            "source-8": "LinkedIn"}, separators=(",", ":")),
+        "#reloc [aria-pressed=true]": "Yes", "#visa [aria-pressed=true]": "No",
+        "#terms [aria-pressed=true]": "<missing>", "js:String(window.nav || false)": "false",
+    },
     "lab_dob.html": {
         "#dobD": "14", "#dobM": "05", "#dobY": "2001", "#dob2": "14/05/2001", "#dob3": "2001-05-14",
     },
