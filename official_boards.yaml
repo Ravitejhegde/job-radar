@@ -6,7 +6,21 @@
 companies:
   amazon:
     - {slug: india, name: Amazon}
+  # Oracle boards are "host/site", from https://<host>.oraclecloud.com/.../sites/<site>/jobs
+  oracle:
+    - {slug: eeho.fa.us2/CX_45001, name: Oracle}
+    - {slug: ibqbjb.fa.ocs/CX_1, name: Honeywell}
+    - {slug: icfcjb.fa.ocs/Aerospace, name: Honeywell Aerospace}
+    - {slug: edbz.fa.us2/jobsearch, name: Texas Instruments}
+    - {slug: egug.fa.us2/CX_1, name: American Express}
+    - {slug: eofe.fa.us2/CX, name: BNY}
+    - {slug: ejgk.fa.em2/CX_3, name: KPMG Global Services}
+    - {slug: fa-espx-saasfaprod1.fa.ocs/CX_1, name: Cummins}
+    - {slug: fa-etqo-saasfaprod1.fa.ocs/CX_1, name: Hexaware}
+    - {slug: egup.fa.us2/CX, name: Vertiv}
   workday:
+    - {slug: genpact.wd108/genpact/campussite, name: Genpact}
+    - {slug: genpact.wd108/genpact/External_Careers, name: Genpact}
     - {slug: nvidia.wd5/nvidia/NVIDIAExternalCareerSite, name: NVIDIA}
     - {slug: salesforce.wd12/salesforce/External_Career_Site, name: Salesforce}
     - {slug: adobe.wd5/adobe/external_experienced, name: Adobe}

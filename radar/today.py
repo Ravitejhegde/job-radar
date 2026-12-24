@@ -27,6 +27,7 @@ from radar.experience import LevelResult
 from radar.normalize import mentions_foreign, mentions_india
 from radar.prefilter import is_junk_title
 from radar.search import is_it_job, level_info, posted_when
+from radar.sources.blogs import is_blog
 from radar.store import StoredJob
 
 _NOT_IT_EXTRA = re.compile(
@@ -111,7 +112,7 @@ def build(jobs: list[StoredJob], *, cities: list[str], include_remote: bool = Tr
     rank = {t: i for i, t in enumerate(TIERS)}
 
     def key(h: TodayHit) -> tuple:
-        direct = 0 if apply_kind(h.job.link) == "autofill" else 1 if not is_generic(h.job.link) else 2
+        direct = 3 if is_blog(h.job.link) else 0 if apply_kind(h.job.link) == "autofill" else 1 if not is_generic(h.job.link) else 2
         return (rank[h.tier], 0 if h.near else 1, direct, {1: 0, 2: 1}.get(h.job.company_tier or 0, 2),
                 -h.job.score, -(h.posted.timestamp() if h.posted else 0))
 

@@ -180,7 +180,7 @@ def test_workday_site_name_is_found_and_learnt(tmp_path, monkeypatch):
     hits.clear()
     asyncio.run(run())
     assert hits == []  # read less than 3 hours ago: skipped
-    workday._set("last:cisco.wd5/cisco", None)
+    workday._set("last:cisco.wd5/cisco/WrongSite", None)
     asyncio.run(run())
     assert hits == ["/wday/cxs/cisco/External/jobs"]  # remembered: one call
     assert workday.learn_from_links(

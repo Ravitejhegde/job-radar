@@ -34,6 +34,7 @@ class SourceResult:
     error: str | None = None
     calls: int = 0
     duration_ms: int = 0
+    closed: list[str] = field(default_factory=list)  # source_job_ids the company has closed
 
     @property
     def ok(self) -> bool:

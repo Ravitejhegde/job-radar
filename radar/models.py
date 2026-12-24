@@ -25,6 +25,7 @@ class Job(BaseModel):
     apply_url: str | None = None
     description: str = ""  # plain text
     jd_complete: bool = True  # False when the source only gives a snippet
+    verified: bool = False  # the company's own page was read; its text replaces a blog's
     posted_at: datetime | None = None
     updated_at: datetime | None = None
     employment_type: str | None = None

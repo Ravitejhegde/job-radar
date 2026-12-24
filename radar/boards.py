@@ -98,7 +98,7 @@ def ensure_boards(cfg: Config, out: Path, companies_file: Path, discover=None,  
                 if ats in boards and (ats, slug) not in seen:
                     seen.add((ats, slug))
                     boards[ats].append(Board(slug=slug, name=name))
-    # Boards the Brave search found (found_boards.json in your data home)
+    # Boards seen in posts, or found by the Brave search (found_boards.json in your data home)
     try:
         from radar.fetch import found_boards_file
 
@@ -107,13 +107,14 @@ def ensure_boards(cfg: Config, out: Path, companies_file: Path, discover=None,  
         extra = {}
     for ats, slugs in (extra or {}).items():
         if ats in boards and not getattr(have, ats):
-            known = {b.slug for b in boards[ats]}
-            boards[ats] += [Board(slug=s, name=n) for s, n in slugs.items() if s not in known]
+            known = {b.slug.lower() for b in boards[ats]}
+            boards[ats] += [Board(slug=s, name=n) for s, n in slugs.items()
+                            if s.lower() not in known]
     off = official_boards(official)
     for f in type(off).model_fields:
         if not getattr(have, f):  # your own list for this ATS wins
-            known = {b.slug for b in boards[f]}
-            boards[f] += [b for b in getattr(off, f) if b.slug not in known]
+            known = {b.slug.lower() for b in boards[f]}
+            boards[f] += [b for b in getattr(off, f) if b.slug.lower() not in known]
     return cfg.model_copy(update={"companies": AtsCompanies.model_validate(
         {k: [b.model_dump() for b in v] for k, v in boards.items()})})
 

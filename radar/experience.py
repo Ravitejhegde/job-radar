@@ -315,9 +315,10 @@ _T_RANK_ASSOC = re.compile(r"(^associate\s*(?:[,|/–-]|$)|[,|/–-]\s*associate
                            r"\bassociate\s*$|\bassociate,)")
 # Company culture text that is not about the candidate ("a culture of collaboration and
 # apprenticeship", "hybrid work model", "equal opportunity employer" ...).
-_BOILER = re.compile(r"[^.\n]*(?:culture of|hybrid work|work model|equal opportunity|"
+_SENTENCE = re.compile(r"[^.\n]+")
+_BOILER = re.compile(r"(?:culture of|hybrid work|work model|equal opportunity|"
                      r"(?:is|are) an? [\w ]{0,30}employer|benefits? (?:include|package)|"
-                     r"diversity|inclusion|about (?:us|the company)|our (?:values|mission))[^.\n]*")
+                     r"diversity|inclusion|about (?:us|the company)|our (?:values|mission))")
 _T_NOT_SENIOR = re.compile(r"member of technical staff|technical staff|staffing|trainee manager|"
                            r"lead generation|team lead trainee")
 
@@ -335,7 +336,8 @@ def _fmt(lo: float, hi: float | None) -> str:
 def classify(title: str, text: str = "") -> LevelResult:
     """Experience level from the title and the job text (rules only, no AI)."""
     tt = normalise(title or "")
-    body = _BOILER.sub(" ", normalise((text or "")[:20000]))
+    body = _SENTENCE.sub(lambda m: " " if _BOILER.search(m.group(0)) else m.group(0),
+                         normalise((text or "")[:20000]))
     full = f"{tt}\n{body}"
     r = LevelResult()
 

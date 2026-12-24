@@ -55,7 +55,7 @@ def process(
                 stats["new"] += 1
                 new_counts[(r.source, r.target)] = new_counts.get((r.source, r.target), 0) + 1
     store.record_runs(uuid.uuid4().hex[:12], started, results, new_counts)
-    stats["closed"] = store.close_missing(results, started)
+    stats["closed"] = store.close_missing(results, started) + store.close_jobs(results, started)
     stats["purged"] = store.purge(started)
     store.commit()
     return stats

@@ -156,7 +156,10 @@ async def _first_page(client: httpx.AsyncClient, host: str, tenant: str, site: s
     bad = sites.get(f"bad:{host}/{tenant}")
     if not saved and bad and (datetime.now(UTC) - datetime.fromisoformat(bad)).days < 7:
         raise SourceError("career site name not found (checked again in a week)")
-    tries = [x for x in dict.fromkeys([saved, site, *(g.replace("{T}", tenant.capitalize())
+    # The board's own site first: one company can have two (jobs and campus), and the saved name
+    # is only a stand-in for a site that Workday refused.
+    refused = sites.get(f"refused:{host}/{tenant}/{site}")
+    tries = [x for x in dict.fromkeys([*([saved, site] if refused else [site, saved]), *(g.replace("{T}", tenant.capitalize())
                                                      for g in SITE_GUESSES)]) if x]
     last: Exception | None = None
     for i, s in enumerate(tries):
@@ -166,6 +169,8 @@ async def _first_page(client: httpx.AsyncClient, host: str, tenant: str, site: s
                                    headers=_headers(host, s))
         except NotFound as exc:
             last = exc
+            if s == site:
+                _set(f"refused:{host}/{tenant}/{site}", datetime.now(UTC).isoformat())
             continue
         except SourceError as exc:
             if "403" in str(exc) or "429" in str(exc):
@@ -175,10 +180,13 @@ async def _first_page(client: httpx.AsyncClient, host: str, tenant: str, site: s
             if "422" not in str(exc) and "400" not in str(exc):
                 raise
             last = exc
+            if s == site:
+                _set(f"refused:{host}/{tenant}/{site}", datetime.now(UTC).isoformat())
             continue
         if s != site:
             remember_site(host, tenant, s)
         return s, data
+    sites = _load_sites()
     sites[f"bad:{host}/{tenant}"] = datetime.now(UTC).isoformat()
     try:
         _sites_file().write_text(json.dumps(sites, indent=1), encoding="utf-8")
@@ -195,12 +203,12 @@ async def fetch(
     paused = _stamp(f"pause:{host}/{tenant}")
     if paused and now - paused < timedelta(hours=PAUSE_HOURS):
         return []  # resting after a 403: quietly skipped, not a failure
-    last = _stamp(f"last:{host}/{tenant}")
+    last = _stamp(f"last:{host}/{tenant}/{site}")
     if last and now - last < timedelta(hours=EVERY_HOURS):
         return []  # read less than 3 hours ago; its jobs are already saved
     async with _slow():
         jobs = await _fetch(client, host, tenant, site, retries, company)
-    _set(f"last:{host}/{tenant}", now.isoformat())
+    _set(f"last:{host}/{tenant}/{site}", now.isoformat())
     _set(f"pause:{host}/{tenant}", None)
     return jobs
 

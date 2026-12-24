@@ -1,8 +1,9 @@
 """Public Telegram fresher-job channels, read from their public web preview (t.me/s/<channel>).
 
-No account, no sign-up, no Telegram app: the preview page is public. Each post that holds an
-outside link and job words becomes a job. The company's own apply link is preferred (the same
-rules as the blog reader), so Apply opens the company page. One request per channel per run.
+No account, no sign-up, no Telegram app: the preview page is public. Each job link in a post
+becomes a job: many posts list several companies, one link each. Most links go to the channel's
+own blog; radar/follow.py then opens that page once and takes the company's apply link and the
+full job text from it. One request per channel per run.
 """
 
 from __future__ import annotations
@@ -11,13 +12,14 @@ import hashlib
 import re
 from datetime import datetime
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 import httpx
 
 from radar.models import Job
 from radar.normalize import find_cities, is_remote
 from radar.sources.base import SourceResult
-from radar.sources.blogs import apply_link, split_title
+from radar.sources.blogs import best_apply, is_blog, not_job_link, split_title
 from radar.text import clean_ws
 from radar.tracking import canonical_url
 
@@ -42,7 +44,7 @@ class _Posts(HTMLParser):
         a = dict(attrs)
         cls = a.get("class") or ""
         if tag == "div" and "tgme_widget_message " in f"{cls} " and a.get("data-post"):
-            self._cur = {"id": a["data-post"], "html": "", "text": [], "time": None}
+            self._cur = {"id": a["data-post"], "parts": [], "time": None}
             self.posts.append(self._cur)
         if self._cur is None:
             return
@@ -55,21 +57,83 @@ class _Posts(HTMLParser):
             if tag == "div":
                 self._text_depth += 1
             if tag == "br":
-                self._cur["text"].append("\n")
+                self._cur["parts"].append(("text", "\n"))
             if tag == "a" and a.get("href"):
-                self._cur["html"] += f'<a href="{a["href"]}">'
+                self._cur["parts"].append(("link", a["href"]))
 
     def handle_endtag(self, tag):  # noqa: ANN001
         if self._text_depth:
-            if tag == "a" and self._cur:
-                self._cur["html"] += "</a>"
             if tag == "div":
                 self._text_depth -= 1
 
     def handle_data(self, data):  # noqa: ANN001
         if self._text_depth and self._cur is not None:
-            self._cur["text"].append(data)
-            self._cur["html"] += data.replace("<", " ")
+            self._cur["parts"].append(("text", data))
+
+
+_URL_TEXT = re.compile(r"https?://\S+|\b(?:www\.)?[a-z0-9-]+\.[a-z]{2,}/\S+", re.I)
+_FILLER = re.compile(r"\b(apply|now|here|link|click|register|official|online|fast|below|before|"
+                     r"it|expires?|more|jobs?|updates?|details|notification|pdf|website|form)\b", re.I)
+
+
+# First words of a headline that are not a company ("Hiring freshers", "Urgent opening").
+_NO_COMPANY = re.compile(r"^(hiring|urgent\w*|top|jobs?|freshers?|latest|today\W?s?|mega|mass|off|"
+                         r"walk\W?in|internships?|new|alert|breaking|great|we|apply|work|remote|"
+                         r"free|multiple|\d+)\b", re.I)
+
+
+def _title_from_slug(url: str) -> str:
+    """'/ntt-data-recruitment-2026-graduate-trainee/' -> 'Ntt Data Recruitment 2026 Graduate Trainee'."""
+    slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    words = [w for w in re.split(r"[-_]+", slug) if w]
+    return " ".join(w.capitalize() for w in words) if len(words) >= 3 else ""
+
+
+def _segments(parts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """[(job link, its text)]. One job: the whole post. A list of jobs: the lines above each link."""
+    whole = clean_ws(_URL_TEXT.sub(" ", "".join(v for k, v in parts if k == "text")))
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    buf: list[str] = []
+    for kind, value in parts:
+        if kind == "text":
+            buf.append(value)
+            continue
+        if not value.startswith("http") or not_job_link(value):
+            continue
+        key = canonical_url(value)
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append((value, clean_ws(_URL_TEXT.sub(" ", "".join(buf)))))
+        buf = []
+    if len(found) <= 1:
+        return [(u, whole) for u, _ in found]
+    # A second link with no words of its own ("Apply", "Notification") belongs to the job above.
+    own = [found[0]] + [(u, t) for u, t in found[1:]
+                        if len(re.sub(r"\W+", "", _FILLER.sub("", t))) >= 8]
+    if len(own) == 1:
+        links = [(u, "apply") for u, _ in found]
+        return [(best_apply(links) or found[0][0], whole)]
+    return own
+
+
+def _describe(url: str, text: str) -> tuple[str, str]:
+    """(company, role) from a job's lines, else from the words in its link."""
+    lines = [re.sub(r"^[^\w]+", "", ln.strip()) for ln in text.splitlines()]
+    first = next((ln for ln in lines if len(re.sub(r"\W+", "", _FILLER.sub("", ln))) >= 8), "")[:140]
+    slug = _title_from_slug(url) if is_blog(url) else ""
+    company, role = split_title(first or slug or text[:90])
+    if slug and (not first or company == first.split(" ")[0]):
+        company = split_title(slug)[0]  # the line gave no company name: the link does
+    company = re.sub(r"\s+(mega|mass|bulk|freshers?)$", "", company, flags=re.I)
+    if _NO_COMPANY.match(company):
+        company = split_title(slug)[0] if slug else ""
+    if m := _COMPANY.search(text):
+        company = m.group(1).strip(" *")
+    if m := _ROLE.search(text):
+        role = m.group(1).strip(" *")
+    return company or "Unknown", role or first or slug
 
 
 def parse(channel: str, html: str) -> list[Job]:
@@ -80,32 +144,24 @@ def parse(channel: str, html: str) -> list[Job]:
         pass
     jobs: list[Job] = []
     for post in p.posts:
-        text = clean_ws("".join(post["text"]))
-        if len(text) < 30 or not _JOBBY.search(text):
+        whole = clean_ws("".join(v for k, v in post["parts"] if k == "text"))
+        if len(whole) < 30 or not _JOBBY.search(whole):
             continue
-        link = apply_link(post["html"], "t.me")
-        if not link:
-            continue
-        first = next((ln.strip() for ln in text.splitlines() if len(ln.strip()) > 8), text[:90])
-        first = re.sub(r"^[^\w]+", "", first)[:140]
-        company, role = split_title(first)
-        if m := _COMPANY.search(text):
-            company = m.group(1).strip(" *")
-        if m := _ROLE.search(text):
-            role = m.group(1).strip(" *")
         try:
             posted = datetime.fromisoformat(post["time"]) if post["time"] else None
         except ValueError:
             posted = None
-        cities = find_cities(text[:2000])
-        jobs.append(Job(
-            source=NAME,
-            source_job_id=hashlib.sha1(canonical_url(link).encode()).hexdigest()[:16],
-            company=company or "Unknown", title=role or first,
-            location_raw=", ".join(c.title() for c in cities) or "India", cities=cities,
-            remote=is_remote(text[:600]), url=link, apply_url=link,
-            description=text[:8000], jd_complete=len(text) > 600, posted_at=posted,
-        ))
+        for link, text in _segments(post["parts"]):
+            company, role = _describe(link, text)
+            cities = find_cities(text[:2000])
+            jobs.append(Job(
+                source=NAME,
+                source_job_id=hashlib.sha1(canonical_url(link).encode()).hexdigest()[:16],
+                company=company, title=role[:140],
+                location_raw=", ".join(c.title() for c in cities) or "India", cities=cities,
+                remote=is_remote(text[:600]), url=link, apply_url=link,
+                description=text[:8000], jd_complete=len(text) > 600, posted_at=posted,
+            ))
     return jobs
 
 

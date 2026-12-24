@@ -194,6 +194,23 @@ def batch_years(job: StoredJob) -> list[str]:
     return sorted(years)
 
 
+_ANY_BATCH = re.compile(r"\bany (batch|year of passing|passing year)|\ball batches\b", re.I)
+_BATCH_FROM = re.compile(r"\b(20\d\d)\s*(?:batch\s*)?(?:\+|(?:or|and|&)\s*(?:later|above|after|"
+                         r"onwards?)|onwards?)", re.I)
+_BATCH_UNTIL = re.compile(r"\b(20\d\d)\s*(?:batch\s*)?(?:or|and|&)\s*(?:earlier|before|below|prior)",
+                          re.I)
+
+
+def batch_fits(job: StoredJob, year: int | None) -> bool:
+    """False only when the job names its batch years and yours is not among them."""
+    asked = batch_years(job)
+    text = f"{job.title}\n{job.description or ''}"
+    if not year or not asked or str(year) in asked or _ANY_BATCH.search(text):
+        return True
+    return any(year >= int(m.group(1)) for m in _BATCH_FROM.finditer(text)) or any(
+        year <= int(m.group(1)) for m in _BATCH_UNTIL.finditer(text))
+
+
 def posted_when(job: StoredJob) -> datetime | None:
     return _when(job)
 

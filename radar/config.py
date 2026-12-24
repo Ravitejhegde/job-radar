@@ -101,6 +101,7 @@ class AtsCompanies(_Strict):
     smartrecruiters: list[Board] = Field(default_factory=list)
     workable: list[Board] = Field(default_factory=list)
     workday: list[Board] = Field(default_factory=list)  # "host/tenant/site"
+    oracle: list[Board] = Field(default_factory=list)  # "host/site", e.g. eeho.fa.us2/CX_45001
     amazon: list[Board] = Field(default_factory=list)  # "india" (or an amazon.jobs category)
 
     def count(self) -> int:
@@ -251,11 +252,16 @@ class BlogsConfig(_Strict):
     enabled: bool = True
     feeds: list[str] = Field(default_factory=lambda: [
         "https://www.offcampusjobs4u.com/feed/",
-        "https://freshershunt.in/feed/",
         "https://www.freshersnow.com/feed/",
         "https://fresherstech.com/feed/",
         "https://www.enggwave.com/feed/",
     ])
+    # Pages that list many open jobs with the company's apply link (freshershunt.in asks
+    # programs not to read its feed, so its daily list page is read instead).
+    lists: list[str] = Field(default_factory=lambda: [
+        "https://freshershunt.in/off-campus-drive-jobs/",
+    ])
+    follow_per_run: int = 90  # new announced links opened per run (0 = never open them)
 
 
 class TelegramConfig(_Strict):
@@ -264,7 +270,7 @@ class TelegramConfig(_Strict):
     enabled: bool = True
     channels: list[str] = Field(default_factory=lambda: [
         "freshersdunia", "campusdrivejobs", "FreshersHunt", "computer_engineering_data",
-        "offcampusjobs4u", "freshersnow",
+        "offcampusjobs4u", "freshersnow", "fresherjobinfo",
     ])
 
 

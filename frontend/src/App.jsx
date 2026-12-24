@@ -84,12 +84,21 @@ export default function App() {
       }
       return
     }
+    if (ev.type === 'new_today') {
+      const text = `${ev.count} new 0-year job${ev.count > 1 ? 's' : ''}${ev.near ? `, ${ev.near} in your cities` : ''}: ${ev.top.join(', ')}`
+      toast(text, 'good')
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const n = new Notification('Job Radar: apply early', { body: text, icon: '/favicon.png' })
+        n.onclick = () => { window.focus(); go('today') }
+      }
+      return
+    }
     if (ev.type !== 'task_done') return
     const what = { private_fetch: 'Job search', govt_check: 'Government check', drives_check: 'Hiring drive check' }[ev.name] || 'Task'
     if (ev.code !== 0) { toast(`${what} failed. Open the page to see why.`, 'bad'); return }
     const msg = ev.name === 'private_fetch' ? `${ev.new ?? 0} new jobs found` : ev.name === 'drives_check' ? 'Hiring drive pages checked' : 'Government sites checked'
     toast(msg, 'good')
-    if (ev.new > 0 && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    if (ev.name !== 'private_fetch' && ev.new > 0 && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       new Notification('Job Radar', { body: msg, icon: '/favicon.png' })
     }
   })

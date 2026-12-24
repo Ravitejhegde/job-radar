@@ -1,6 +1,6 @@
 """One module per job source. ATS adapters share the fetch(client, slug) signature."""
 
-from radar.sources import amazon, ashby, greenhouse, lever, smartrecruiters, workable, workday
+from radar.sources import amazon, ashby, greenhouse, lever, oracle, smartrecruiters, workable, workday
 
 ATS_ADAPTERS = {
     greenhouse.NAME: greenhouse,
@@ -9,6 +9,7 @@ ATS_ADAPTERS = {
     smartrecruiters.NAME: smartrecruiters,
     workable.NAME: workable,
     workday.NAME: workday,
+    oracle.NAME: oracle,
     amazon.NAME: amazon,
 }
 # Boards discover_ats can find by guessing a slug from the company name.

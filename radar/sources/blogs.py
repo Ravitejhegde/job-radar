@@ -26,19 +26,49 @@ from radar.models import Job
 from radar.normalize import find_cities, is_remote
 from radar.sources.base import SourceError, SourceResult
 from radar.text import clean_ws, html_to_text
-from radar.tracking import canonical_url
+from radar.tracking import canonical_url, manual_only
 
 NAME = "blog"
 NS = {"content": "http://purl.org/rss/1.0/modules/content/"}
 
-# Links that are never the apply page.
-_NOT_APPLY = re.compile(
-    r"(t\.me|telegram|whatsapp|wa\.me|facebook|instagram|youtube|youtu\.be|twitter|x\.com|"
-    r"linkedin\.com/(company|in|groups)|pinterest|play\.google|apps\.apple|amazon\.in/dp|"
-    r"amzn\.|bit\.ly/join|wp-content|gravatar|feedburner|/tag/|/category/|/author/|"
-    r"blogger|blogspot|offcampusjobs4u|freshershunt|freshersnow|fresherstech|enggwave|"
-    r"freshersworld|jobrise|sarkari|resume|mock-test|course|udemy|coursera|unstop\.com/p)",
-    re.I)
+# Sites that are never the apply page: chats, social media, app stores, short "join us" links.
+_SOCIAL_HOSTS = (
+    "t.me", "telegram.me", "telegram.dog", "telegram.org", "whatsapp.com", "wa.me", "facebook.com",
+    "fb.com", "instagram.com", "youtube.com", "youtu.be", "twitter.com", "x.com", "pinterest.com",
+    "threads.net", "play.google.com", "apps.apple.com", "gravatar.com", "feedburner.com",
+    "amzn.to", "amzn.in", "blogger.com", "udemy.com", "coursera.org", "outskill.com", "guvi.in",
+    "openinapp.co", "openinapp.com", "googletagmanager.com", "fhlinks.in", "discord.gg",
+)
+# Job blogs: their posts name a job, but the apply page is the company's link inside the post.
+BLOG_HOSTS = (
+    "offcampusjobs4u.com", "freshershunt.in", "freshersnow.com", "fresherstech.com",
+    "enggwave.com", "freshersdunia.in", "jobsnet.in", "kickcharm.com", "freshersworld.com",
+    "freejobalert.com", "blogspot.com",
+)
+# Paths that are not a job on any site (join pages, courses, tag lists).
+_NOT_JOB_PATH = re.compile(
+    r"(linkedin\.com/(company|in|groups|sharing)|amazon\.in/dp|bit\.ly/join|/wp-content|/tag/|"
+    r"/category/|/author/|/(whatsapp|telegram|instagram|youtube)/?$|jobrise|sarkari|resume|"
+    r"mock-test|course|workshop|webinar|certificat|unstop\.com/p|themeansar)", re.I)
+
+
+def host_in(url: str, hosts: tuple[str, ...]) -> bool:
+    """True when the link's site is one of `hosts` (or below it). "x.com" is not "fedex.com"."""
+    host = (urlsplit(url or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def is_blog(url: str) -> bool:
+    return host_in(url, BLOG_HOSTS)
+
+
+def not_job_link(url: str) -> bool:
+    """Chats, social media, ads and courses: never a job."""
+    if host_in(url, _SOCIAL_HOSTS):
+        return True
+    return not is_ats(url) and bool(_NOT_JOB_PATH.search(url))
+
+
 _APPLY_TEXT = re.compile(r"\b(apply|click here|official|register|registration link|career)", re.I)
 _TITLE_SPLIT = re.compile(
     r"\s+(?:off[- ]?campus(?: drive| hiring| recruitment)?|recruitment|hiring|careers?|"
@@ -69,32 +99,46 @@ class _Links(HTMLParser):
             self._href = None
 
 
-def apply_link(html: str, blog_host: str) -> str:
-    """The company's apply link inside a post: an ATS role page first, then a link whose text
-    says Apply, then any other outside link that names one job."""
+def best_apply(links: list[tuple[str, str]], own_host: str = "") -> str:
+    """The company's apply link among (address, link text) pairs, best kind first: a role page on
+    an ATS, a role page on a careers site, a link that says Apply, any page that names one job.
+    Job portals (LinkedIn, foundit ...), often paid links, come last."""
+    cands = []
+    for href, text in links:
+        if not href.startswith("http") or not_job_link(href) or is_blog(href):
+            continue
+        host = urlsplit(href).netloc.lower()
+        if host and not (own_host and own_host in host):
+            cands.append((href, text))
+
+    def rank(c: tuple[str, str]) -> int:
+        href, text = c
+        one_job, says_apply = not is_generic(href), bool(_APPLY_TEXT.search(text))
+        if manual_only(href):
+            return 4 if says_apply or one_job else 6
+        if is_ats(href) and one_job:
+            return 0
+        if one_job and re.search(r"\b(careers?|jobs?)\b", urlsplit(href).netloc.lower()):
+            return 1
+        if says_apply:
+            return 2
+        return 3 if one_job else 5
+
+    return min(cands, key=rank)[0] if cands else ""  # first of the best kind
+
+
+def links_in(html: str) -> list[tuple[str, str]]:
     p = _Links()
     try:
         p.feed(html or "")
-    except Exception:  # noqa: BLE001 - broken HTML: no link
-        return ""
-    cands = []
-    for href, text in p.links:
-        if not href.startswith("http"):
-            continue
-        host = urlsplit(href).netloc.lower()
-        if not host or blog_host in host or _NOT_APPLY.search(href):
-            continue
-        cands.append((href, text))
-    for href, _ in cands:
-        if is_ats(href) and not is_generic(href):
-            return href
-    for href, text in cands:
-        if _APPLY_TEXT.search(text):
-            return href
-    for href, _ in cands:
-        if not is_generic(href):
-            return href
-    return cands[0][0] if cands else ""
+    except Exception:  # noqa: BLE001 - broken HTML: keep the links read so far
+        pass
+    return p.links
+
+
+def apply_link(html: str, blog_host: str) -> str:
+    """The company's apply link inside a post ("" when the post has none)."""
+    return best_apply(links_in(html), blog_host)
 
 
 def split_title(title: str) -> tuple[str, str]:

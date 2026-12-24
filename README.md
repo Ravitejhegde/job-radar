@@ -16,6 +16,23 @@ LinkedIn or Naukri pages, no logins to job sites, no auto-submit. Budget is ₹0
 | 1b + 1d | Rule-based JD screening (degree, experience, batch, skills, scam words), ranking with company tiers, Excel apply queue | done |
 | 1c | HTML email + daily schedule | next |
 
+## New in v6.32
+
+- **Posts are followed to the real job.** Telegram and blog posts mostly link to the channel's own
+  blog. `radar/follow.py` opens each post once, takes the company's official apply link, reads the
+  company's own job text (that text decides the experience level) and drops closed jobs. Results are
+  kept in `links.db` in your data home. robots.txt is respected; LinkedIn, Naukri and other job
+  portals are never opened. `blogs.follow_per_run` in config.yaml sets the limit (0 = off).
+- **One post, many jobs.** A roundup post gives one job per link (before: only the first).
+- **Live drive list** (`radar/sources/livelist.py`): one daily page with direct company apply links.
+- **Oracle career sites** (`radar/sources/oracle.py`): Oracle, Honeywell, Texas Instruments, BNY,
+  American Express, KPMG Global Services, Cummins, Hexaware, Vertiv. See `official_boards.yaml`.
+- **Boards are learnt.** A followed job on a company's Workday, Oracle, Greenhouse, Lever, Ashby or
+  SmartRecruiters board adds that whole board to later searches (`found_boards.json`).
+- **Today** puts jobs for other batches in a closed list, and the desktop notice after a search
+  counts only new 0-year jobs.
+- Workday: a company's campus site is read as well as its main site (Adobe, Genpact).
+
 ## Setup (local)
 
 ```bash

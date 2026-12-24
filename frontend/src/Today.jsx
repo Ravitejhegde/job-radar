@@ -91,14 +91,14 @@ function Row({ h, n, onOpen, onMark, asking, setAsking, onLetter }) {
         ) : (
           <div className="row">
             <button className="primary" onClick={open} title={manual ? 'Opens the job page on the job site. Apply there yourself (this site does not allow autofill).' : 'Opens this role\'s apply page. The extension clicks Apply and fills the form; you review and submit.'}>
-              {manual ? <>Open role <ExternalLink size={14} /></> : <>Apply (autofill) <ExternalLink size={14} /></>}
+              {manual ? <>Open role <ExternalLink size={14} /></> : h.blog ? <>Open post <ExternalLink size={14} /></> : <>Apply (autofill) <ExternalLink size={14} /></>}
             </button>
             <button onClick={() => onMark(h, 'applied')}>Mark applied</button>
             <button className="ghost" title="Cover letter, 'why this company' and a resume PDF made for this job" onClick={() => onLetter(h)}><FileText size={14} /></button>
             <button className="ghost" title="Hide this job" onClick={() => onMark(h, 'not_interested')}><SkipForward size={14} /></button>
           </div>
         )}
-        {!h.direct && !h.applied && <div className="hint">Link goes to the careers site: search the role there</div>}
+        {!h.direct && !h.applied && <div className="hint">{h.blog ? 'Opens the post: press its Apply link there' : 'Link goes to the careers site: search the role there'}</div>}
       </div>
     </div>
   )
@@ -159,6 +159,7 @@ export default function Today({ meta, go }) {
   const [pick, setPick] = useState(null)
   const [asking, setAsking] = useState(null)
   const [showChecks, setShowChecks] = useState(false)
+  const [showOther, setShowOther] = useState(false)
   const [queue, setQueue] = usePersist('today.queue', true)
   const [tailored, setTailored] = usePersist('today.tailored', false)
   const [letter, setLetter] = useState(null)
@@ -176,7 +177,7 @@ export default function Today({ meta, go }) {
   }, [hours, target, interns, nearOnly])
   useEffect(() => { load() }, [load])
   const reload = () => load()
-  useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'applications_changed') load() }, [load])
+  useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'new_today' || ev.type === 'applications_changed') load() }, [load])
 
   const mark = async (h, status) => {
     await post('/api/status', { url: h.link, company: h.company, title: h.title, status, job_id: h.id })
@@ -261,6 +262,16 @@ export default function Today({ meta, go }) {
           </button>
           {showChecks && data.checks.map((h, i) => (
             <Row key={h.id} h={h} n={data.hits.length + i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
+          ))}
+        </>
+      )}
+      {data?.other_batch?.length > 0 && (
+        <>
+          <button className="ghost" onClick={() => setShowOther((x) => !x)}>
+            {showOther ? 'Hide' : 'Show'} {data.other_batch.length} job{data.other_batch.length > 1 ? 's' : ''} for other batches only (yours is {data.my_batch})
+          </button>
+          {showOther && data.other_batch.map((h, i) => (
+            <Row key={h.id} h={h} n={i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
           ))}
         </>
       )}

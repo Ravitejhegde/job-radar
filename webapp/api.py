@@ -242,6 +242,8 @@ class Task:
                      "new": int(m.group(1)) if m else None})
         if self.name == "private_fetch":
             _levels_refresh(ai_check=True)
+            with contextlib.suppress(Exception):  # a notice must never break the search
+                _announce_new(self.started)
         if self.name == "inbox_scan":
             for line in self.output.splitlines():
                 if line.startswith("IMPORTANT|"):
@@ -576,29 +578,60 @@ class TodayIn(BaseModel):
     near_only: bool = False
 
 
+def _today_hits(p: Any, entries: dict[str, Any], hours: int, interns: bool = False) -> list[Any]:
+    from radar import today as today_mod
+
+    base = filters_from_profile(p)
+    with Store(Paths.jobs_db) as store:
+        jobs = store.recent(days=max(-(-hours // 24) + 3, 4), include_skipped=True)
+    _, tracked = split_tracked(jobs, entries)
+    return today_mod.build(jobs, cities=base.cities, include_remote=base.include_remote,
+                           hours=max(1, min(hours, 24 * 30)), tracked_ids={j.id for j in tracked},
+                           exclude_title_words=base.exclude_title_words,
+                           exclude_companies=base.exclude_companies, include_interns=interns)
+
+
+def _announce_new(since: str | None) -> dict[str, Any] | None:
+    """After a search: tell the screen about new 0-year jobs only, not every job fetched."""
+    from radar.me import load_profile
+    from radar.search import batch_fits
+
+    p = load_profile(Paths.profile)
+    if not p or not since or not Paths.jobs_db.exists():
+        return None
+    start = datetime.fromisoformat(since)
+    new = [h for h in _today_hits(p, read_status(Paths.status), 48)
+           if h.tier != "check" and not h.applied
+           and datetime.fromisoformat(h.job.first_seen) >= start
+           and batch_fits(h.job, p.career.graduation_year)]
+    if not new:
+        return None
+    ev = {"type": "new_today", "count": len(new), "near": sum(h.near for h in new),
+          "top": [f"{h.job.title} · {h.job.company}" for h in new[:3]]}
+    BUS.publish(ev)
+    return ev
+
+
 @app.post("/api/today")
 def today_list(body: TodayIn) -> dict[str, Any]:
     """Jobs posted in the last N hours that accept 0 years, best first, for the morning routine."""
     from radar import today as today_mod
     from radar.applylink import apply_kind, is_generic
+    from radar.search import batch_fits
+    from radar.sources.blogs import is_blog
 
     p = _need_profile()
-    base = filters_from_profile(p)
     if not Paths.jobs_db.exists():
         return {"hits": [], "checks": [], "summary": today_mod.summary([], body.target),
                 "note": "No jobs yet. Press 'Find new jobs'."}
-    with Store(Paths.jobs_db) as store:
-        jobs = store.recent(days=max(-(-body.hours // 24) + 3, 4), include_skipped=True)
     entries = read_status(Paths.status)
-    _, tracked = split_tracked(jobs, entries)
-    tracked_ids = {j.id for j in tracked}
-    hits = today_mod.build(jobs, cities=base.cities, include_remote=base.include_remote,
-                           hours=max(1, min(body.hours, 24 * 30)), tracked_ids=tracked_ids,
-                           exclude_title_words=base.exclude_title_words,
-                           exclude_companies=base.exclude_companies,
-                           include_interns=body.include_interns)
+    hits = _today_hits(p, entries, body.hours, body.include_interns)
     if body.near_only:
         hits = [h for h in hits if h.near]
+    year = p.career.graduation_year
+    other = [h for h in hits if not h.applied and not batch_fits(h.job, year)]
+    out_ids = {h.job.id for h in other}
+    hits = [h for h in hits if h.job.id not in out_ids]
     today_s = date.today().isoformat()
     applied_today = sum(1 for e in entries.values()
                         if e.status == "applied" and (e.date or "")[:10] == today_s)
@@ -619,13 +652,15 @@ def today_list(body: TodayIn) -> dict[str, Any]:
         return {**_job_row(h.job), "applied_before": before[:3], "tier": h.tier, "tier_label": today_mod.TIER_LABEL[h.tier],
                 "near": h.near, "applied": h.applied, "level": h.level.level,
                 "level_why": h.level.reason, "level_quote": h.level.evidence,
-                "apply_kind": apply_kind(link), "direct": not is_generic(link),
+                "apply_kind": apply_kind(link), "direct": not is_generic(link) and not is_blog(link),
+                "blog": is_blog(link),
                 "sources": h.job.sources, "degree": degree_note(h.job),
                 "batches": batch_years(h.job)}
 
     main = [h for h in hits if h.tier != "check"]
     checks = [h for h in hits if h.tier == "check"]
     return {"hits": [row(h) for h in main], "checks": [row(h) for h in checks[:60]],
+            "other_batch": [row(h) for h in other[:60]], "my_batch": year,
             "summary": {**today_mod.summary(hits, body.target), "applied_today": applied_today},
             "hours": body.hours}
 
@@ -649,7 +684,8 @@ def sources_check() -> dict[str, Any]:
                       ORDER BY started_at DESC LIMIT 1) GROUP BY source ORDER BY SUM(fetched) DESC"""
         ).fetchall()
         started = db.execute("SELECT MAX(started_at) FROM runs").fetchone()[0]
-    names = {"blog": "Fresher blogs", "telegram": "Telegram channels", "workday": "Workday sites",
+    names = {"blog": "Fresher blogs", "telegram": "Telegram channels", "livelist": "Live drive lists",
+             "oracle": "Oracle career sites", "follow": "Opening posts", "workday": "Workday sites",
              "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby",
              "smartrecruiters": "SmartRecruiters", "workable": "Workable", "amazon": "Amazon",
              "brave": "Brave search", "jsearch": "JSearch", "adzuna": "Adzuna",

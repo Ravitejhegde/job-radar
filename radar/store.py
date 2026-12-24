@@ -191,6 +191,8 @@ class Store:
         """Insert or merge a job. Returns (job_id, is_new)."""
         ts = _iso(now)
         fp = fingerprint(job.company, job.title, self.aliases)
+        if job.company == "Unknown":  # two jobs of unnamed companies are never the same job
+            fp = fingerprint(f"unknown {job.source} {job.source_job_id}", job.title)
         row = self.db.execute(
             "SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?",
             (job.source, job.source_job_id),
@@ -246,7 +248,11 @@ class Store:
             old = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
             cities = list(dict.fromkeys([*json.loads(old["cities"]), *job.cities]))
             # Keep the most complete description we have seen (ATS beats Adzuna snippet).
-            better = job.jd_complete and len(job.description) > len(old["description"])
+            better = job.verified or (
+                job.jd_complete and len(job.description) > len(old["description"]))
+            if job.verified:  # a blog's headline becomes the company's own title and place
+                self.db.execute("UPDATE jobs SET title = ?, location_raw = ? WHERE id = ?",
+                                (job.title, job.location_raw, job_id))
             self.db.execute(
                 f"""UPDATE jobs SET cities = ?, remote = ?, last_seen = ?, closed_at = NULL,
                     description = ?, jd_complete = ?, url = ?, apply_url = COALESCE(?, apply_url),
@@ -322,6 +328,20 @@ class Store:
                 (ts, source, target, ts, ts),
             )
             closed += cur.rowcount
+        return closed
+
+    def close_jobs(self, results: Iterable[SourceResult], run_started: datetime) -> int:
+        """Close jobs whose own page says so, unless another source still lists them today."""
+        ts = _iso(run_started)
+        closed = 0
+        for r in results:
+            for sid in r.closed:
+                cur = self.db.execute(
+                    """UPDATE jobs SET closed_at = ? WHERE closed_at IS NULL AND id IN (
+                         SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?)
+                       AND NOT EXISTS (SELECT 1 FROM job_sources o WHERE o.job_id = jobs.id
+                         AND o.last_seen >= ?)""", (ts, r.source, sid, ts))
+                closed += cur.rowcount
         return closed
 
     def purge(self, now: datetime, days: int = 90) -> int:

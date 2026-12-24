@@ -183,3 +183,41 @@ def test_sources_check(client):
     _seed_jobs(api.Paths.jobs_db)
     rows = client.get("/api/sources/check").json()["rows"]
     assert rows[0]["source"] == "lever" and rows[0]["fetched"] == 3 and rows[0]["failed"] == 0
+
+
+def test_today_other_batch_and_new_job_notice(client):
+    client.post("/api/profile", json={"answers": ANSWERS, "use_ai": False})
+    _seed_jobs(api.Paths.jobs_db)
+    base = client.post("/api/today", json={"hours": 24}).json()
+    year = base["my_batch"]
+    assert year and base["other_batch"] == []
+
+    from datetime import UTC, datetime, timedelta
+
+    from radar.config import Config
+    from radar.main import process
+    from radar.models import Job
+    from radar.sources.base import SourceResult
+    from radar.store import Store
+
+    now = datetime.now(UTC)
+
+    def job(n, title, text):
+        return Job(source="telegram", source_job_id=n, company=f"Zed{n}", title=title,
+                   location_raw="Bengaluru", cities=["bengaluru"], posted_at=now,
+                   url=f"https://jobs.lever.co/zed{n}/1234567{n}", description=text + " Python. " * 50)
+
+    with Store(api.Paths.jobs_db) as store:
+        process(Config(), [SourceResult("telegram", "x", jobs=[
+            job("1", "Python Developer", f"Freshers. Eligible batch: {year + 1}, {year + 2}."),
+            job("2", "Java Developer", f"Freshers. Eligible batch: {year}, {year + 1}."),
+            job("3", "Web Developer", f"Freshers. Batch: {year - 2} or later."),
+            job("4", "Senior Developer", "8+ years of experience."),
+        ])], store, now)
+    r = client.post("/api/today", json={"hours": 24}).json()
+    assert [h["company"] for h in r["other_batch"]] == ["Zed1"]
+    shown = {h["company"] for h in r["hits"]}
+    assert {"Zed2", "Zed3"} <= shown and not {"Zed1", "Zed4"} & shown
+    ev = api._announce_new((now - timedelta(seconds=2)).isoformat())
+    assert ev["count"] == len(r["hits"]) and ev["near"] <= ev["count"]
+    assert api._announce_new((now + timedelta(minutes=5)).isoformat()) is None

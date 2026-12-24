@@ -4,15 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import re
 import time
 
 import httpx
 
-from radar import quota
+from radar import follow, quota
 from radar.config import Board, Config
 from radar.models import Job
 from radar.prefilter import is_senior, location_ok, role_ok
-from radar.sources import ATS_ADAPTERS, adzuna, blogs, brave, jsearch, smartrecruiters, telegram, workday
+from radar.sources import (
+    ATS_ADAPTERS,
+    adzuna,
+    blogs,
+    brave,
+    jsearch,
+    livelist,
+    smartrecruiters,
+    telegram,
+    workday,
+)
 from radar.sources.base import SourceError, SourceResult
 
 
@@ -20,6 +32,31 @@ def found_boards_file():  # noqa: ANN201
     from radar.home import home
 
     return home() / "found_boards.json"
+
+
+MAX_LEARNED = 40  # boards per ATS learnt from posts, so the hourly search stays short
+# Refuses programs (JPMorgan, HTTP 403), or hires almost only for non-IT work.
+_NEVER_LEARN = re.compile(r"^(jpmc\.|fa-ewjt-|iaceiz\.)")
+
+
+def learn_boards(seen: list[tuple[str, str, str]]) -> int:
+    """A job announced on a company's board means the company hires freshers in India: from the
+    next search on, read that whole board. Returns how many are new."""
+    try:
+        have = json.loads(found_boards_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        have = {}
+    room = {ats: MAX_LEARNED - len(v) for ats, v in have.items()}
+    new = []
+    for ats, slug, company in seen:
+        old = {s.lower() for s in have.get(ats, {})}
+        if slug.lower() in old or _NEVER_LEARN.match(slug) or room.get(ats, MAX_LEARNED) <= 0:
+            continue
+        room[ats] = room.get(ats, MAX_LEARNED) - 1
+        new.append((ats, slug, company if company != "Unknown" else slug.split("/")[0]))
+    if new:
+        brave.remember_boards(found_boards_file(), new)
+    return len(new)
 
 
 def _has_key(mod) -> bool:  # noqa: ANN001
@@ -78,6 +115,19 @@ async def fetch_all(cfg: Config, client: httpx.AsyncClient | None = None) -> lis
                 early.extend(await telegram.fetch_all(client, cfg.telegram.channels))
             except Exception as exc:  # noqa: BLE001
                 early.append(SourceResult(telegram.NAME, "all", error=f"unexpected {exc}"))
+        if cfg.blogs.enabled and cfg.blogs.lists:
+            try:
+                early.extend(await livelist.fetch_all(client, cfg.blogs.lists))
+            except Exception as exc:  # noqa: BLE001
+                early.append(SourceResult(livelist.NAME, "all", error=f"unexpected {exc}"))
+        # Open each announced job once: the company's apply link, its own job text, still open?
+        if cfg.blogs.follow_per_run > 0 and any(r.jobs for r in early):
+            try:
+                seen = await follow.enrich(client, early, found_boards_file().parent,
+                                           cfg.blogs.follow_per_run)
+                learn_boards(seen)
+            except Exception as exc:  # noqa: BLE001 - the posts themselves are still useful
+                early.append(SourceResult("follow", "all", error=f"unexpected {exc}"))
         with contextlib.suppress(Exception):
             workday.learn_from_links([j.apply_url or j.url for r in early for j in r.jobs])
         results = list(await asyncio.gather(*tasks)) + early
