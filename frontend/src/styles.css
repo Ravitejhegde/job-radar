@@ -335,8 +335,8 @@ tr.clickable:hover td { background: var(--sunken); }
 .today-head .check { margin-bottom: 0; }
 .today-progress { display: grid; grid-template-columns: auto auto 1fr; gap: 14px; align-items: center; color: var(--accent); }
 .today-progress .big { font-size: 26px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; }
-.today-progress .bar { height: 10px; background: var(--sunken); border-radius: 99px; overflow: hidden; }
-.today-progress .bar div { height: 100%; background: var(--good); transition: width 0.3s; }
+.today-progress .bar { height: 10px; background: var(--sunken); border-radius: 99px; overflow: hidden; display: block; }
+.today-progress .bar div { height: 100%; max-width: none; border-radius: 99px; background: var(--good); transition: width 0.3s; }
 .today-row { display: grid; grid-template-columns: 34px 1fr auto; gap: 14px; align-items: center; padding: 12px 16px; margin-bottom: 8px; }
 .today-row .pick-title a { color: var(--text); text-decoration: none; }
 .today-row .pick-title a:hover { color: var(--accent); }

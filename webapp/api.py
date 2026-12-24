@@ -63,6 +63,7 @@ from radar.tracking import (
     append_status,
     read_entries,
     read_status,
+    remove_status,
     week_stats,
     weekly_counts,
 )
@@ -585,9 +586,13 @@ def _today_hits(p: Any, entries: dict[str, Any], hours: int, interns: bool = Fal
     base = filters_from_profile(p)
     with Store(Paths.jobs_db) as store:
         jobs = store.recent(days=max(-(-hours // 24) + 3, 4), include_skipped=True)
-    _, tracked = split_tracked(jobs, entries)
+    # A hidden job is not an applied job: it leaves the list instead of showing "Applied".
+    hidden = {k: e for k, e in entries.items() if e.status == "not_interested"}
+    applied = {k: e for k, e in entries.items() if e.status != "not_interested"}
     return today_mod.build(jobs, cities=base.cities, include_remote=base.include_remote,
-                           hours=max(1, min(hours, 24 * 30)), tracked_ids={j.id for j in tracked},
+                           hours=max(1, min(hours, 24 * 30)),
+                           tracked_ids={j.id for j in split_tracked(jobs, applied)[1]},
+                           hidden_ids={j.id for j in split_tracked(jobs, hidden)[1]},
                            exclude_title_words=base.exclude_title_words,
                            exclude_companies=base.exclude_companies, include_interns=interns)
 
@@ -651,13 +656,14 @@ def today_list(body: TodayIn) -> dict[str, Any]:
         link = h.job.link
         before = [] if h.applied else applied_cos.get(norm_company(h.job.company), [])
         return {**_job_row(h.job), "applied_before": before[:3], "tier": h.tier, "tier_label": today_mod.TIER_LABEL[h.tier],
-                "near": h.near, "applied": h.applied, "level": h.level.level,
-                "level_why": h.level.reason, "level_quote": h.level.evidence,
+                "near": h.near, "applied": h.applied, "opened": h.job.id in opened, "level": h.level.level,
+                "level_why": h.level.reason, "note": h.note, "unread": h.unread, "level_quote": h.level.evidence,
                 "apply_kind": apply_kind(link), "direct": not is_generic(link) and not is_blog(link),
                 "blog": is_blog(link),
                 "sources": h.job.sources, "degree": degree_note(h.job),
                 "batches": batch_years(h.job)}
 
+    opened = _opened_ids()
     main = [h for h in hits if h.tier != "check"]
     checks = [h for h in hits if h.tier == "check"]
     return {"hits": [row(h) for h in main], "checks": [row(h) for h in checks[:60]],
@@ -908,16 +914,19 @@ def set_status(body: StatusIn) -> dict[str, Any]:
     if body.resume:
         details["resume"] = body.resume
     with _apps() as con:
+        old = apps_mod.find(con, body.url)
         try:
             row = apps_mod.record(con, body.url, body.status, body.note, **details)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    if body.status != "saved":  # status.csv keeps the hourly search from showing it again
+    if body.status == "saved":
+        remove_status(body.url, Paths.status)
+    else:  # status.csv keeps the hourly search from showing it again
         csv_status = apps_mod.CSV_STATUS.get(body.status, body.status)
         append_status(body.url, row["company"], row["title"], csv_status, Paths.status,
                       notes=body.note)
     BUS.publish({"type": "applications_changed"})
-    return row
+    return {**row, "created": old is None, "before": old["status"] if old else None}  # for Undo
 
 
 @app.get("/api/applications")
@@ -999,7 +1008,9 @@ def edit_application(app_id: int, body: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(404, "not found") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    if body.get("status") and body["status"] != before["status"] and body["status"] != "saved":
+    if body.get("status") == "saved" and before["status"] != "saved":
+        remove_status(row["url"], Paths.status)  # not applied after all
+    elif body.get("status") and body["status"] != before["status"]:
         append_status(row["url"], row["company"], row["title"],
                       apps_mod.CSV_STATUS.get(row["status"], row["status"]), Paths.status,
                       notes=str(body.get("note") or ""))
@@ -1010,6 +1021,8 @@ def edit_application(app_id: int, body: dict[str, Any]) -> dict[str, Any]:
 @app.delete("/api/applications/{app_id}")
 def delete_application(app_id: int) -> dict[str, Any]:
     with _apps() as con:
+        with contextlib.suppress(KeyError):  # Today must stop showing it as applied too
+            remove_status(apps_mod.get(con, app_id)["url"], Paths.status)
         apps_mod.delete(con, app_id)
     BUS.publish({"type": "applications_changed"})
     return {"ok": True}
@@ -1164,6 +1177,17 @@ class IntentIn(BaseModel):
     title: str = ""
     tailored: bool = False  # attach a resume PDF made for this job
     queue: bool = False  # after the thank-you page, open the next job from Today
+    view: dict[str, Any] | None = None  # the filters on the Today page: the queue keeps to them
+
+
+OPENED: dict[int, datetime] = {}  # job id -> when Apply was pressed, for this day's work
+OPENED_HOURS = 12
+QUEUE_VIEW: dict[str, Any] = {}
+
+
+def _opened_ids() -> set[int]:
+    since = datetime.now(UTC) - timedelta(hours=OPENED_HOURS)
+    return {k for k, t in OPENED.items() if t >= since}
 
 
 @app.post("/api/apply/intent")
@@ -1171,6 +1195,12 @@ def apply_intent(body: IntentIn) -> dict[str, Any]:
     """You pressed Apply in Job Radar: the extension fills that page when it opens."""
     now = datetime.now(UTC)
     INTENTS[:] = [i for i in INTENTS if (now - i["created"]).total_seconds() < INTENT_MINUTES * 60]
+    if body.job_id:
+        OPENED[body.job_id] = now
+    if body.view:
+        QUEUE_VIEW.clear()
+        QUEUE_VIEW.update({k: body.view[k] for k in ("hours", "include_interns", "near_only")
+                           if k in body.view})
     resume = None
     with contextlib.suppress(Exception):
         details = _job_details(body.job_id, body.company)
@@ -1649,8 +1679,15 @@ def apply_track_undo(body: UndoIn) -> dict[str, Any]:
             raise HTTPException(404, "not found") from exc
         if body.created:
             apps_mod.delete(con, body.app_id)
+            remove_status(row["url"], Paths.status)
         elif body.before and body.before != row["status"] and body.before in apps_mod.STATUSES:
             apps_mod.record(con, row["url"], body.before, "Undo: not applied")
+            if body.before == "saved":
+                remove_status(row["url"], Paths.status)
+            else:
+                append_status(row["url"], row["company"], row["title"],
+                              apps_mod.CSV_STATUS.get(body.before, body.before), Paths.status,
+                              notes="Undo: not applied")
     BUS.publish({"type": "applications_changed"})
     return {"ok": True}
 
@@ -1665,12 +1702,14 @@ class NextIn(BaseModel):
 
 @app.post("/api/apply/next")
 def apply_next(body: NextIn) -> dict[str, Any]:
-    """The next jobs from Today that you have not applied to (for the queue and bulk tabs)."""
-    t = today_list(TodayIn(hours=body.hours, include_interns=body.include_interns,
-                           near_only=body.near_only))
-    skip = set(body.skip_ids)
+    """The next jobs from Today for the queue: not applied to, not already open in another tab,
+    with a page of their own, under the filters you chose on the Today page."""
+    base = {"hours": body.hours, "include_interns": body.include_interns,
+            "near_only": body.near_only}
+    t = today_list(TodayIn(**{**base, **QUEUE_VIEW}))
+    skip = set(body.skip_ids) | _opened_ids()
     out = [h for h in t["hits"] if not h["applied"] and h["id"] not in skip
-           and h["apply_kind"] != "manual"]
+           and h["apply_kind"] != "manual" and h["direct"]]
     return {"jobs": out[:max(1, min(body.count, 10))], "left": len(out)}
 
 

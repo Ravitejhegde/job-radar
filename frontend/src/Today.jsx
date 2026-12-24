@@ -8,12 +8,12 @@ const WINDOWS = [{ h: 24, label: '24 hours' }, { h: 48, label: '48 hours' }, { h
 const TIER_TONE = { sure: 'good', likely: 'warn', check: 'neutral' }
 
 // Apply settings shared by every Apply button on this page.
-const OPTS = { queue: false, tailored: false }
+const OPTS = { queue: false, tailored: false, view: null }
 
 function intent(h) {
   return fetch('/api/apply/intent', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-    body: JSON.stringify({ url: h.link, job_id: h.id, company: h.company, title: h.title, queue: OPTS.queue, tailored: OPTS.tailored }),
+    body: JSON.stringify({ url: h.link, job_id: h.id, company: h.company, title: h.title, queue: OPTS.queue, tailored: OPTS.tailored, view: OPTS.view }),
   }).then((r) => r.json()).catch(() => ({}))
 }
 
@@ -52,13 +52,14 @@ function Letter({ h, onClose }) {
   )
 }
 
-function Row({ h, n, onOpen, onMark, asking, setAsking, onLetter }) {
+function Row({ h, n, opened, onOpened, onOpen, onMark, asking, setAsking, onLetter }) {
   const manual = h.apply_kind === 'manual'
   const [warn, setWarn] = useState('')
   const open = async () => {
     const pending = manual ? null : intent(h) // register first, so the page fills when it loads
     window.open(h.link, '_blank', 'noopener')
     setAsking(h.id)
+    onOpened?.()
     if (pending) {
       const r = await pending
       const same = (r.prior || []).filter((x) => x.same_role)
@@ -72,13 +73,16 @@ function Row({ h, n, onOpen, onMark, asking, setAsking, onLetter }) {
         <div className="pick-title">
           <a href="#" onClick={(e) => { e.preventDefault(); onOpen(h) }}><b>{h.title}</b></a>
           <span className={'pill ' + TIER_TONE[h.tier]} title={h.level_why}>{h.tier_label}</span>
+          {h.unread && <span className="pill neutral" title="Radar could not open this job's own page. Check the years it asks for before you apply.">Page not read</span>}
+          {opened && !h.applied && <span className="pill neutral" title="You opened this one already">Opened</span>}
           {!h.near && <span className="pill neutral" title="Outside your cities">Other city</span>}
           {h.degree === 'btech_only' && <span className="pill warn">B.E/B.Tech only</span>}
           {h.batches?.length > 0 && <span className="pill neutral">Batch {h.batches.join(', ')}</span>}
           {h.applied_before?.length > 0 && <span className="pill warn" title={'You applied here before: ' + h.applied_before.join('; ')}>Applied here before</span>}
         </div>
         <div className="sub">{h.company} · {h.where || 'India'} · posted {timeAgo(h.posted)}</div>
-        {h.level_quote && h.level_quote !== h.title && <div className="quote">“{h.level_quote}”</div>}
+        {!h.unread && h.level_quote && h.level_quote !== h.title && <div className="quote">“{h.level_quote}”</div>}
+        {h.note && !h.applied && <div className="hint">{h.note}</div>}
         {warn && <div className="notice small">{warn}</div>}
       </div>
       <div className="pick-side">
@@ -95,7 +99,7 @@ function Row({ h, n, onOpen, onMark, asking, setAsking, onLetter }) {
             </button>
             <button onClick={() => onMark(h, 'applied')}>Mark applied</button>
             <button className="ghost" title="Cover letter, 'why this company' and a resume PDF made for this job" onClick={() => onLetter(h)}><FileText size={14} /></button>
-            <button className="ghost" title="Hide this job" onClick={() => onMark(h, 'not_interested')}><SkipForward size={14} /></button>
+            <button className="ghost" title="Hide this job: closed, or not for you" aria-label="Hide this job" onClick={() => onMark(h, 'not_interested')}><SkipForward size={14} /></button>
           </div>
         )}
         {!h.direct && !h.applied && <div className="hint">{h.blog ? 'Opens the post: press its Apply link there' : 'Link goes to the careers site: search the role there'}</div>}
@@ -181,8 +185,12 @@ export default function Today({ meta, go }) {
   const [tailored, setTailored] = usePersist('today.tailored', false)
   const [letter, setLetter] = useState(null)
   const [tabsMsg, setTabsMsg] = useState('')
+  const [opened, setOpened] = useState(() => new Set()) // opened in a tab already, not applied yet
+  const [showApplied, setShowApplied] = useState(false)
+  const [undo, setUndo] = useState(null)
   OPTS.queue = queue
   OPTS.tailored = tailored
+  OPTS.view = { hours, include_interns: interns, near_only: nearOnly }
   const load = useCallback((tries = 2) => {
     setErr('')
     post('/api/today', { hours, target, include_interns: interns, near_only: nearOnly })
@@ -197,8 +205,14 @@ export default function Today({ meta, go }) {
   useOnEvent((ev) => { if (ev.type === 'task_done' || ev.type === 'new_today' || ev.type === 'applications_changed') load() }, [load])
 
   const mark = async (h, status) => {
-    await post('/api/status', { url: h.link, company: h.company, title: h.title, status, job_id: h.id })
+    const r = await post('/api/status', { url: h.link, company: h.company, title: h.title, status, job_id: h.id })
     setAsking(null)
+    setUndo({ text: `${status === 'applied' ? 'Marked as applied' : 'Hidden'}: ${h.title} at ${h.company}`, app_id: r.id, created: r.created, before: r.before })
+    load()
+  }
+  const takeBack = async () => {
+    await post('/api/apply/track/undo', { app_id: undo.app_id, created: undo.created, before: undo.before }).catch(() => {})
+    setUndo(null)
     load()
   }
   if (!meta.has_profile) return (
@@ -208,20 +222,28 @@ export default function Today({ meta, go }) {
   const s = data?.summary
   const done = s?.applied_today ?? 0
   const todo = (data?.hits || []).filter((h) => !h.applied)
-  const next = todo[0]
+  const applied = (data?.hits || []).filter((h) => h.applied)
+  const isOpened = (h) => h.opened || opened.has(h.id)
+  const fresh = todo.filter((h) => !isOpened(h))
+  const next = fresh[0] || todo[0]
+  // Blog posts and careers home pages have no form to fill, so they are opened one at a time.
+  const canFill = fresh.filter((h) => h.apply_kind !== 'manual' && h.direct)
+  const wasOpened = (hs) => setOpened((old) => new Set([...old, ...hs.map((h) => h.id)]))
   const startNext = () => {
     if (!next) return
     window.open(next.link, '_blank', 'noopener')
     if (next.apply_kind !== 'manual') intent(next)
     setAsking(next.id)
+    wasOpened([next])
   }
   // Open the next 5 jobs in tabs: each one fills by itself; you check and submit tab by tab.
   const openTabs = async () => {
-    const jobs = todo.filter((h) => h.apply_kind !== 'manual').slice(0, 5)
+    const jobs = canFill.slice(0, 5)
     if (!jobs.length) return
     if (!EXT) { setTabsMsg('Install or reload the Job Radar Autofill extension (version 1.6.0) to open several tabs at once.'); return }
     for (const h of jobs) await intent({ ...h })
     window.postMessage({ source: 'jobradar', type: 'open-tabs', urls: jobs.map((h) => h.link) }, '*')
+    wasOpened(jobs)
     setTabsMsg(`Opened ${jobs.length} jobs in tabs. Each one fills itself; check each tab and press Submit there.`)
   }
   return (
@@ -248,7 +270,7 @@ export default function Today({ meta, go }) {
           <label className="check"><input type="checkbox" checked={interns} onChange={(e) => setInterns(e.target.checked)} /> Include internships</label>
           <label className="check">Daily target <input type="number" min="1" max="200" value={target} style={{ width: 64 }} onChange={(e) => setTarget(Math.max(1, Number(e.target.value) || 30))} /></label>
           <button className="primary" disabled={!next} onClick={startNext}><Play size={14} /> Apply to next</button>
-          <button disabled={!next} onClick={openTabs} title="Opens the next 5 jobs in tabs; each fills by itself"><Layers size={14} /> Open next 5 in tabs</button>
+          <button disabled={!canFill.length} onClick={openTabs} title="Opens the next 5 jobs you have not opened yet; each fills by itself"><Layers size={14} /> Open next 5 in tabs</button>
         </div>
         <div className="row">
           <label className="check" title="After the company's thank-you page, the same tab opens your next job from this list"><input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} /> Keep going: after you submit, open the next job</label>
@@ -257,12 +279,12 @@ export default function Today({ meta, go }) {
         {tabsMsg && <div className="muted small">{tabsMsg}</div>}
         {s && (
           <div className="muted small">
-            {s.main} fresher jobs in the last {hours} hours ({s.sure} say 0 years, {s.likely} likely) · {s.near} in your cities · {s.check} more say nothing about experience
+            {s.main} fresher jobs in the last {hours} hours ({s.sure} say 0 years, {s.likely} likely) · {s.near} in your cities · {s.check} more to check first
           </div>
         )}
         {s && s.main < target && (
           <div className="notice">
-            Only {s.main} of your {target} today. Try 48 hours, or tick "Show jobs that do not state experience" below.
+            Only {s.main} of your {target} today. Try 48 hours, or open "jobs to check first" below.
             New jobs arrive every hour from company sites, fresher blogs and Telegram channels.
           </div>
         )}
@@ -270,16 +292,33 @@ export default function Today({ meta, go }) {
       {err && <div className="card"><p className="error">{err}</p><button onClick={reload}>Try again</button></div>}
       {!data && !err && <div className="spinner" />}
       {data?.note && <div className="card empty"><p>{data.note}</p></div>}
-      {data && data.hits.map((h, i) => (
-        <Row key={h.id} h={h} n={i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
+      {undo && (
+        <div className="notice row" role="status">
+          <span>{undo.text}</span>
+          <button className="ghost" onClick={takeBack}>Undo</button>
+          <button className="ghost" onClick={() => setUndo(null)}>Close</button>
+        </div>
+      )}
+      {todo.map((h, i) => (
+        <Row key={h.id} h={h} n={i + 1} opened={isOpened(h)} onOpened={() => wasOpened([h])} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
       ))}
       {data && data.checks.length > 0 && (
         <>
           <button className="ghost" onClick={() => setShowChecks((x) => !x)}>
-            {showChecks ? 'Hide' : 'Show'} {data.checks.length} jobs that do not state experience (read the job first)
+            {showChecks ? 'Hide' : 'Show'} {data.checks.length} jobs to check first (each says why)
           </button>
           {showChecks && data.checks.map((h, i) => (
-            <Row key={h.id} h={h} n={data.hits.length + i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
+            <Row key={h.id} h={h} n={todo.length + i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
+          ))}
+        </>
+      )}
+      {applied.length > 0 && (
+        <>
+          <button className="ghost" onClick={() => setShowApplied((x) => !x)}>
+            {showApplied ? 'Hide' : 'Show'} {applied.length} you applied to from this list
+          </button>
+          {showApplied && applied.map((h, i) => (
+            <Row key={h.id} h={h} n={i + 1} onOpen={setPick} onMark={mark} asking={asking} setAsking={setAsking} onLetter={setLetter} />
           ))}
         </>
       )}

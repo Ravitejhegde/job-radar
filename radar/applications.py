@@ -223,7 +223,7 @@ def record(con: sqlite3.Connection, url: str, status: str = "applied", note: str
     data = _clean(details)
     old = con.execute("SELECT * FROM apps WHERE key = ?", (key,)).fetchone()
     if old is None:
-        data.setdefault("applied_on", day if status != "saved" else "")
+        data.setdefault("applied_on", day if status not in ("saved", "not_interested") else "")
         if status in ("applied", "saved"):
             data.setdefault("next_action", (date.fromisoformat(day) + timedelta(days=7)).isoformat()
                             if status == "applied" else "")

@@ -16,6 +16,17 @@ LinkedIn or Naukri pages, no logins to job sites, no auto-submit. Budget is ₹0
 | 1b + 1d | Rule-based JD screening (degree, experience, batch, skills, scam words), ranking with company tiers, Excel apply queue | done |
 | 1c | HTML email + daily schedule | next |
 
+## New in v6.34
+
+- **IT or not** (`radar/itrole.py`): the title decides, then the job text. Titles that say neither
+  ("Analyst", "Graduate Engineer Trainee") go to "jobs to check first" with the reason, not to the
+  main list. Labelled real titles are in `tests/it_titles.py`.
+- **One row per job** on Today, also when two sources name it differently but link to one page. When
+  the company's page asks for years, a list that calls the job "fresher" no longer wins.
+- **Hide** removes the job (it used to show "Applied"). Hide and Mark applied have Undo. Undo and
+  deleting an application also clear it from Today and the daily count.
+- **Open next 5** and the queue skip jobs already opened (12 hours) and keep your Today filters.
+
 ## New in v6.33
 
 - **Mass hiring from posts** (`radar/hiring.py`): every search reads the drives that channels

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 
+from radar import itrole
 from radar.experience import LevelResult, level_for, needs_ai
 from radar.me import FAMILY_WORDS, CareerProfile
 from radar.normalize import mentions_foreign, mentions_india, norm_company
@@ -90,14 +91,6 @@ _IT_TITLE = re.compile(
     r"architect|it|tech(nical)?|technology|system(s)? (admin|administrator|engineer)|"
     r"database|dba|network|support engineer|application|java|python|\.net|react|node|"
     r"salesforce|sap|servicenow|embedded|firmware|vlsi|ux|product)\b", re.I)
-_NOT_IT = re.compile(
-    r"\b(sales (executive|manager|representative)|account executive|recruiter|talent acquisition|"
-    r"hr |human resources|accountant|finance (manager|analyst)|legal|counsel|nurse|"
-    r"(?<!device )(?<!kernel )driver|delivery (executive|associate|partner)|warehouse|chef|marketing manager|"
-    r"customer service|call cent(er|re)|telecaller|mechanical|civil engineer|electrical engineer|"
-    r"chemical|pharma|medical|teacher|faculty)\b", re.I)
-
-
 def it_families_of(job: StoredJob) -> list[str]:
     """Role areas for any IT job: your profile's families plus the wider IT list."""
     t = f" {job.title.lower()} "
@@ -107,10 +100,15 @@ def it_families_of(job: StoredJob) -> list[str]:
     return fams
 
 
+def it_verdict(job: StoredJob) -> str:
+    """yes | no | unsure: is this IT work? See radar/itrole.py."""
+    return itrole.verdict(job.title, job.description or "")
+
+
 def is_it_job(job: StoredJob) -> bool:
-    if _NOT_IT.search(job.title) and not family_of(job):
-        return False
-    return bool(it_families_of(job)) or bool(_IT_TITLE.search(job.title))
+    """For the All IT jobs page: clear IT jobs, plus unclear ones with an engineer/analyst title."""
+    v = it_verdict(job)
+    return v == "yes" or (v == "unsure" and bool(_IT_TITLE.search(job.title)))
 
 
 def skill_hits(job: StoredJob, skills: list[str]) -> list[str]:

@@ -138,11 +138,12 @@ def test_screenshot_mistakes_dec17():
     assert classify("Apprentice - Technology", "Apprenticeship program for 2025 batch").level == "fresher"
 
 
-def test_job_without_description_is_never_likely_or_not_stated():
+def test_job_without_description_is_never_in_the_main_list():
     jobs = [_sj(1, "Software Engineer", ""), _sj(2, "Associate Software Engineer", ""),
             _sj(3, "Graduate Engineer Trainee", "")]
     got = {h.job.id: h.tier for h in today.build(jobs, cities=["bengaluru"], now=NOW)}
-    assert got == {3: "sure"}  # a clear fresher title still counts
+    # left out, or kept apart with a reason: never in the main list
+    assert got == {2: "check", 3: "check"}
 
 
 def test_foreign_and_non_it_jobs_are_out():

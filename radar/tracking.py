@@ -115,6 +115,24 @@ def append_status(
     return entry
 
 
+def remove_status(url: str, path: str | Path = "status.csv") -> int:
+    """Forget a job (an undo, or an application you deleted). Returns the rows removed."""
+    key, p = canonical_url(url), Path(path)
+    if not key or not p.exists():
+        return 0
+    entries = read_entries(p)
+    keep = [e for e in entries if canonical_url(e.url) != key]
+    if len(keep) == len(entries):
+        return 0
+    tmp = p.with_name(p.name + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEADER)
+        w.writerows([e.url, e.company, e.title, e.status, e.date, e.notes] for e in keep)
+    tmp.replace(p)
+    return len(entries) - len(keep)
+
+
 def follow_ups(latest: dict[str, Entry], today: date, after_days: int = 7) -> list[Entry]:
     """Applications with no reply after `after_days` days, oldest first."""
     due = [
