@@ -1,0 +1,90 @@
+companies:
+  greenhouse:
+    - {slug: groww, name: "Groww"}  # 11 open jobs
+    - {slug: slice, name: "Slice"}  # 9 open jobs
+    - {slug: inmobi, name: "InMobi"}  # 68 open jobs
+    - {slug: druva, name: "Druva"}  # 18 open jobs
+    - {slug: glance, name: "Glance"}  # 25 open jobs
+    - {slug: stripe, name: "Stripe"}  # 734 open jobs
+    - {slug: databricks, name: "Databricks"}  # 802 open jobs
+    - {slug: okta, name: "Okta"}  # 344 open jobs
+    - {slug: twilio, name: "Twilio"}  # 109 open jobs
+    - {slug: gitlab, name: "GitLab"}  # 229 open jobs
+    - {slug: cloudflare, name: "Cloudflare"}  # 552 open jobs
+    - {slug: mongodb, name: "MongoDB"}  # 450 open jobs
+    - {slug: elastic, name: "Elastic"}  # 347 open jobs
+    - {slug: coinbase, name: "Coinbase"}  # 243 open jobs
+    - {slug: rubrik, name: "Rubrik"}  # 230 open jobs
+    - {slug: sumologic, name: "Sumo Logic"}  # 25 open jobs
+    - {slug: deliveroo, name: "Deliveroo"}  # 185 open jobs
+  lever:
+    - {slug: cred, name: "CRED"}  # 6 open jobs
+    - {slug: meesho, name: "Meesho"}  # 62 open jobs
+    - {slug: fi, name: "Fi"}  # 5 open jobs
+    - {slug: mindtickle, name: "MindTickle"}  # 17 open jobs
+    - {slug: paytm, name: "Paytm"}  # 190 open jobs
+  ashby:
+    - {slug: atlan, name: "Atlan"}  # 9 open jobs
+    - {slug: deliveroo, name: "Deliveroo"}  # 11 open jobs
+  smartrecruiters:
+    - {slug: swiggy, name: "Swiggy"}  # 134 open jobs
+    - {slug: unacademy, name: "Unacademy"}  # 3 open jobs
+    - {slug: freshworks, name: "Freshworks"}  # 24 open jobs
+    - {slug: cars24, name: "Cars24"}  # 1 open jobs
+    - {slug: mindtickle, name: "MindTickle"}  # 9 open jobs
+    - {slug: whatfix, name: "Whatfix"}  # 1 open jobs
+  workable: []
+
+# Not found on any supported ATS:
+#   Razorpay
+#   Zepto
+#   Zerodha
+#   PhonePe
+#   Flipkart
+#   Myntra
+#   Dream11
+#   ShareChat
+#   upGrad
+#   PhysicsWallah
+#   Urban Company
+#   Licious
+#   Rapido
+#   Ola
+#   Udaan
+#   Postman
+#   BrowserStack
+#   Zoho
+#   Chargebee
+#   Hasura
+#   Setu
+#   Jupiter
+#   Khatabook
+#   Dunzo
+#   Spinny
+#   Nykaa
+#   Lenskart
+#   Juspay
+#   Sprinklr
+#   Darwinbox
+#   LeadSquared
+#   Innovaccer
+#   Exotel
+#   Haptik
+#   Yellow.ai
+#   Uniphore
+#   Delhivery
+#   BharatPe
+#   Ather Energy
+#   Ninjacart
+#   Jar
+#   Smallcase
+#   Acko
+#   Digit Insurance
+#   Atlassian
+#   Grammarly
+#   Confluent
+#   HashiCorp
+#   Nutanix
+#   Visa
+#   Bosch
+#   Canva
